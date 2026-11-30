@@ -30,13 +30,12 @@ if [[ $(echo "SELECT count(*) FROM pg_database WHERE datname = '$database'" | sq
 fi
 
 echo "Creating or updating roles hireai_owner and hireai_app, and database $database..."
-(
-  export PGHOST=$PG_URL_HOST PGPORT=$PG_URL_PORT PGPASSWORD=$PG_URL_PASSWORD PGSSLMODE=${PGSSLMODE:-disable}
-  export POSTGRES_USER=$admin_user POSTGRES_DB=$admin_database HIREAI_DATABASE=$database
+parse_pg_url "$DATABASE_ADMIN_URL"
+PGHOST=$PG_URL_HOST PGPORT=$PG_URL_PORT PGPASSWORD=$PG_URL_PASSWORD PGSSLMODE=${PGSSLMODE:-disable} \
+  POSTGRES_USER=$admin_user POSTGRES_DB=$admin_database HIREAI_DATABASE=$database \
   dc run --rm --no-deps -T \
-    -e PGHOST -e PGPORT -e PGPASSWORD -e PGSSLMODE -e POSTGRES_USER -e POSTGRES_DB \
-    -e HIREAI_DATABASE -e HIREAI_OWNER_PASSWORD -e HIREAI_APP_PASSWORD \
-    -v "$ROOT_DIR/database/init/01-create-roles.sh:/init/01-create-roles.sh:ro" \
-    db-client bash /init/01-create-roles.sh
-)
+  -e PGHOST -e PGPORT -e PGPASSWORD -e PGSSLMODE -e POSTGRES_USER -e POSTGRES_DB \
+  -e HIREAI_DATABASE -e HIREAI_OWNER_PASSWORD -e HIREAI_APP_PASSWORD \
+  -v "$ROOT_DIR/database/init/01-create-roles.sh:/init/01-create-roles.sh:ro" \
+  db-client bash /init/01-create-roles.sh
 echo "Done. Next: ./deploy/dc.sh run --rm --no-deps migrate"

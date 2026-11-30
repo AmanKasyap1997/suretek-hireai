@@ -38,12 +38,11 @@ parse_pg_url() {
 db_client() {
   local database=$1
   shift
-  (
-    parse_pg_url "${DATABASE_ADMIN_URL:-}" || { echo 'Invalid DATABASE_ADMIN_URL' >&2; exit 1; }
-    export PGHOST=$PG_URL_HOST PGPORT=$PG_URL_PORT PGUSER=$PG_URL_USER PGPASSWORD=$PG_URL_PASSWORD
-    export PGDATABASE=$database PGSSLMODE=${PGSSLMODE:-disable}
+  parse_pg_url "${DATABASE_ADMIN_URL:-}" || { echo 'Invalid DATABASE_ADMIN_URL' >&2; return 1; }
+  # Assignments before the call reach `docker compose` only, for this command.
+  PGHOST=$PG_URL_HOST PGPORT=$PG_URL_PORT PGUSER=$PG_URL_USER PGPASSWORD=$PG_URL_PASSWORD \
+    PGDATABASE=$database PGSSLMODE=${PGSSLMODE:-disable} \
     dc run --rm --no-deps -T -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE db-client "$@"
-  )
 }
 app_database() { parse_pg_url "$DATABASE_URL" && printf '%s' "$PG_URL_DB"; }
 lock_operations() {
