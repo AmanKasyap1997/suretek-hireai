@@ -1,0 +1,32 @@
+# For a server where another web server (e.g. Apache) already owns ports
+# 80/443: it terminates HTTPS for DOMAIN and forwards to this Caddy over
+# plain HTTP on 127.0.0.1 only. Select with CADDYFILE=Caddyfile.behind-proxy;
+# see deploy/README.md "Behind an existing web server".
+{
+	http_port 8080
+	https_port 8443
+	# No certificates or HTTP->HTTPS redirect here: the front web server does both.
+	auto_https off
+	admin 127.0.0.1:2019
+	servers {
+		# The front web server reaches Caddy through Docker's private network;
+		# keep the visitor's address and https scheme it forwards.
+		trusted_proxies static private_ranges
+	}
+	log {
+		format filter {
+			wrap json
+			fields {
+				request delete
+				msg delete
+				error delete
+				email delete
+				contact delete
+				resp_headers delete
+			}
+		}
+	}
+}
+http://:8080 {
+	import /etc/caddy/hireai.caddy
+}

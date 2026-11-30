@@ -3,7 +3,7 @@ set -euo pipefail
 # shellcheck source=deploy/common.sh
 source "$(dirname "$0")/common.sh"
 fail() { echo "Preflight: $1" >&2; exit 1; }
-required=(DOMAIN ACME_EMAIL IMAGE_TAG JWT_SECRET POSTGRES_ADMIN_PASSWORD HIREAI_OWNER_PASSWORD HIREAI_APP_PASSWORD MALWARE_SCANNER CAPTCHA_PROVIDER TURNSTILE_SECRET_KEY EMAIL_ADAPTER SMTP_HOST SMTP_USER SMTP_PASSWORD SMTP_FROM PUBLIC_WEB_BASE_URL CORS_ORIGINS BACKUP_AGE_RECIPIENT BACKUP_RSYNC_DEST TENANT_ID MAINTENANCE_ACTOR_ID)
+required=(DOMAIN ACME_EMAIL IMAGE_TAG JWT_SECRET POSTGRES_ADMIN_PASSWORD HIREAI_OWNER_PASSWORD HIREAI_APP_PASSWORD MALWARE_SCANNER CAPTCHA_PROVIDER TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY EMAIL_ADAPTER SMTP_HOST SMTP_USER SMTP_PASSWORD SMTP_FROM PUBLIC_WEB_BASE_URL CORS_ORIGINS BACKUP_AGE_RECIPIENT BACKUP_RSYNC_DEST TENANT_ID MAINTENANCE_ACTOR_ID)
 for key in "${required[@]}"; do [[ -n ${!key:-} ]] || fail "missing $key"; done
 for key in POSTGRES_ADMIN_PASSWORD HIREAI_OWNER_PASSWORD HIREAI_APP_PASSWORD JWT_SECRET; do
   value=${!key}
@@ -26,6 +26,21 @@ for origin in "${origins[@]}"; do [[ $origin =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)
 for key in TENANT_ID MAINTENANCE_ACTOR_ID; do [[ ${!key} =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || fail "invalid $key"; done
 [[ ${RESUME_STORAGE:-local} == local ]] || fail 'automated pilot backups require local storage; implement S3 versioned backup before switching'
 [[ ${RESUME_STORAGE_ALLOW_LOCAL_IN_PRODUCTION:-} == true ]] || fail 'persistent local storage acknowledgement required'
-[[ ${TRUST_PROXY:-} == 1 ]] || fail 'TRUST_PROXY=1 required'
+case ${CADDYFILE:-Caddyfile} in
+  Caddyfile)
+    [[ ${TRUST_PROXY:-} == 1 ]] || fail 'TRUST_PROXY=1 required'
+    [[ -z ${CADDY_HTTP_PORT:-}${CADDY_HTTPS_PORT:-} ]] || fail 'CADDY_HTTP_PORT/CADDY_HTTPS_PORT are only for CADDYFILE=Caddyfile.behind-proxy'
+    ;;
+  Caddyfile.behind-proxy)
+    # The front web server and Caddy are two proxy hops.
+    [[ ${TRUST_PROXY:-} == 2 ]] || fail 'TRUST_PROXY=2 required behind another web server'
+    # Plain HTTP must stay on this machine: only the front web server may reach it.
+    for key in CADDY_HTTP_PORT CADDY_HTTPS_PORT; do
+      [[ ${!key:-} =~ ^127\.0\.0\.1:[0-9]{2,5}$ ]] || fail "$key must be 127.0.0.1:PORT behind another web server"
+    done
+    [[ $CADDY_HTTP_PORT != "$CADDY_HTTPS_PORT" ]] || fail 'CADDY_HTTP_PORT and CADDY_HTTPS_PORT must differ'
+    ;;
+  *) fail 'CADDYFILE must be Caddyfile or Caddyfile.behind-proxy' ;;
+esac
 [[ -z ${HEALTHCHECK_PING_URL:-} || $HEALTHCHECK_PING_URL == https://* ]] || fail 'healthcheck ping must use HTTPS'
 echo 'Preflight configuration passed'

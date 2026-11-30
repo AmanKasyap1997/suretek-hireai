@@ -51,7 +51,8 @@ x-api: &api
     INTEGRATION_E_SIGNATURE_VERIFY_URL: ${INTEGRATION_E_SIGNATURE_VERIFY_URL:-}
     INTEGRATION_HRIS_VERIFY_URL: ${INTEGRATION_HRIS_VERIFY_URL:-}
     JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
-    TRUST_PROXY: '1'
+    # 1: Caddy is the only proxy. 2: behind another web server (see CADDYFILE).
+    TRUST_PROXY: ${TRUST_PROXY:-1}
     CORS_ORIGINS: ${CORS_ORIGINS:?Set exact CORS_ORIGINS}
     SWAGGER_ENABLED: 'false'
     MALWARE_SCANNER: clamav
@@ -60,6 +61,7 @@ x-api: &api
     RESUME_STORAGE_ROOT: /app/var/private/resumes
     RESUME_STORAGE_ALLOW_LOCAL_IN_PRODUCTION: 'true'
     CAPTCHA_PROVIDER: turnstile
+    TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Set TURNSTILE_SITE_KEY}
     TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY}
     TURNSTILE_EXPECTED_HOSTNAME: ${DOMAIN:?Set DOMAIN}
     TURNSTILE_EXPECTED_ACTION: apply
@@ -100,7 +102,11 @@ services:
     user: '1000:1000'
     mem_limit: 256m
     # High container ports allow binding with all capabilities dropped.
-    ports: ['80:8080', '443:8443']
+    # Behind another web server: CADDY_HTTP_PORT=127.0.0.1:8081 and
+    # CADDY_HTTPS_PORT=127.0.0.1:8444 (unused), never a public address.
+    ports:
+      - '${CADDY_HTTP_PORT:-80}:8080'
+      - '${CADDY_HTTPS_PORT:-443}:8443'
     networks: [edge, backend]
     environment:
       DOMAIN: ${DOMAIN:?Set DOMAIN}
@@ -108,7 +114,9 @@ services:
       NO_PROXY: api,localhost,127.0.0.1
       no_proxy: api,localhost,127.0.0.1
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Caddyfile (direct HTTPS) or Caddyfile.behind-proxy.
+      - ./${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ./caddy/hireai.caddy:/etc/caddy/hireai.caddy:ro
       - ${DATA_DIR:-/srv/hireai/data}/caddy:/data
       - ${DATA_DIR:-/srv/hireai/data}/caddy-config:/config
     tmpfs: ['/tmp:rw,noexec,nosuid,size=16m,uid=1000,gid=1000']

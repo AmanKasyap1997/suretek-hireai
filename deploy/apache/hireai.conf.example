@@ -1,0 +1,34 @@
+# Apache in front of HireAI (CADDYFILE=Caddyfile.behind-proxy).
+# Replace hireai.example.com with DOMAIN, and 8081 with the port in
+# CADDY_HTTP_PORT. Needs Apache 2.4.47+ and:
+#   sudo a2enmod ssl proxy proxy_http proxy_wstunnel headers rewrite
+# See deploy/README.md "Behind an existing web server".
+
+<VirtualHost *:80>
+    ServerName hireai.example.com
+    RewriteEngine On
+    RewriteRule ^ https://%{SERVER_NAME}%{REQUEST_URI} [END,NE,R=permanent]
+</VirtualHost>
+
+<IfModule mod_ssl.c>
+<VirtualHost *:443>
+    ServerName hireai.example.com
+
+    ProxyRequests Off
+    ProxyPreserveHost On
+    # HireAI decides secure cookies and links from these.
+    RequestHeader set X-Forwarded-Proto "https"
+    RequestHeader set X-Forwarded-Port "443"
+    # upgrade=websocket carries AI phone-call audio (Plivo's stream).
+    # Calls last up to CALL_MAX_SECONDS (600 s by default).
+    ProxyPass        / http://127.0.0.1:8081/ upgrade=websocket timeout=900
+    ProxyPassReverse / http://127.0.0.1:8081/
+
+    # Resume uploads are up to 6 MB; HireAI enforces its own limits.
+    LimitRequestBody 7340032
+
+    SSLCertificateFile /etc/letsencrypt/live/hireai.example.com/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/hireai.example.com/privkey.pem
+    Include /etc/letsencrypt/options-ssl-apache.conf
+</VirtualHost>
+</IfModule>

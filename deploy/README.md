@@ -16,7 +16,7 @@ Check out the release's code/runbook at `/srv/hireai`. `.env` is a trusted shell
 cd /srv/hireai
 ./deploy/generate-secrets.sh
 chmod 755 database/init/01-create-roles.sh
-chmod 644 deploy/Caddyfile deploy/clamd.conf deploy/freshclam.conf
+chmod 644 deploy/Caddyfile deploy/Caddyfile.behind-proxy deploy/caddy/hireai.caddy deploy/clamd.conf deploy/freshclam.conf
 # Fill every blank setting in .env locally. Do not put secrets in shell history.
 sudo install -d -m 700 -o deploy -g deploy /srv/hireai/var
 sudo install -d -m 750 -o 1000 -g 1000 /srv/hireai/data/resumes /srv/hireai/data/caddy /srv/hireai/data/caddy-config
@@ -31,6 +31,19 @@ Set real A/AAAA DNS, `DOMAIN`, `ACME_EMAIL`, `IMAGE_TAG=vX.Y.Z`, exact comma-sep
 Set real Turnstile credentials for this domain and action `apply`. Set authenticated `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`: port 587 with `SMTP_SECURE=false` means mandatory STARTTLS; port 465 with `SMTP_SECURE=true` means implicit TLS. TLS 1.2 minimum and certificate verification cannot be disabled. Connection, greeting, socket and total-send deadlines are bounded (`SMTP_TIMEOUT_MS=10000` in Compose). Configure SPF/DKIM/DMARC and verify delivery in a controlled mailbox. Pilot preflight requires real email/CAPTCHA even though general API configuration permits explicit disabled acknowledgements. No resend or durable mail queue is included; intake remains generic on mail failure.
 
 **Verification client boundary:** links use `PUBLIC_WEB_BASE_URL/contact-verification#tenant=...&token=...`. Fragments keep tokens out of HTTP queries and Referer headers. This backend-only milestone supplies no web page. An independently hosted client must read and clear the fragment, then POST `{ "token": "..." }` to `/api/v1/public/:tenantSlug/contact-verification`. Until that client exists, controlled pilot operators must use the verification API directly. Do not send applicants to a nonexistent page or enable contact-dependent calling. Never paste tokens into URL queries/logs/support tickets.
+
+## Behind an existing web server
+
+Use this when another web server (e.g. Apache with other sites) already owns ports 80/443. It keeps HTTPS for `DOMAIN` and forwards everything to HireAI's Caddy, which then listens on plain HTTP on `127.0.0.1` only and gets no certificate of its own. Set in `.env`:
+
+```sh
+CADDYFILE=Caddyfile.behind-proxy
+CADDY_HTTP_PORT=127.0.0.1:8081   # a free local port; the front server forwards here
+CADDY_HTTPS_PORT=127.0.0.1:8444  # unused, kept off the public interface
+TRUST_PROXY=2                    # front server + Caddy
+```
+
+Preflight enforces this combination and refuses non-local ports. For Apache 2.4.47+, start from [apache/hireai.conf.example](apache/hireai.conf.example): enable `ssl proxy proxy_http proxy_wstunnel headers rewrite`, obtain the certificate with Certbot, then `apache2ctl configtest` and reload. The front server must set `X-Forwarded-Proto https`, append to `X-Forwarded-For`, pass WebSocket upgrades (AI phone-call audio) and allow 6 MB request bodies. Caddy trusts forwarded headers only from private addresses, which is how Docker presents the host. `PUBLIC_API_BASE_URL` still defaults to `https://$DOMAIN`. HSTS, CSP and the other security headers still come from HireAI. Deploy, backup and readiness checks are unchanged because they use `https://$DOMAIN`.
 
 ## Offsite backup setup
 

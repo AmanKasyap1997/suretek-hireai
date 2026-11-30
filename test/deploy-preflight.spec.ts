@@ -25,6 +25,7 @@ describe('production deployment preflight', () => {
       HIREAI_APP_PASSWORD: 'd'.repeat(64),
       MALWARE_SCANNER: 'clamav',
       CAPTCHA_PROVIDER: 'turnstile',
+      TURNSTILE_SITE_KEY: 'test-site-key',
       TURNSTILE_SECRET_KEY: 'test-key',
       EMAIL_ADAPTER: 'smtp',
       SMTP_HOST: 'smtp.suretek.test',
@@ -65,6 +66,7 @@ describe('production deployment preflight', () => {
     'DOMAIN',
     'JWT_SECRET',
     'MALWARE_SCANNER',
+    'TURNSTILE_SITE_KEY',
     'TURNSTILE_SECRET_KEY',
     'SMTP_HOST',
     'SMTP_PASSWORD',
@@ -94,6 +96,36 @@ describe('production deployment preflight', () => {
   ])('refuses unsafe %s=%s', (key, value) => {
     cfg[key] = value;
     expect(run().status).not.toBe(0);
+  });
+  describe('behind another web server', () => {
+    const behind = {
+      CADDYFILE: 'Caddyfile.behind-proxy',
+      TRUST_PROXY: '2',
+      CADDY_HTTP_PORT: '127.0.0.1:8081',
+      CADDY_HTTPS_PORT: '127.0.0.1:8444',
+    };
+    it('accepts local-only ports and two proxy hops', () => {
+      Object.assign(cfg, behind);
+      expect(run().status).toBe(0);
+    });
+    it.each([
+      ['TRUST_PROXY', '1'],
+      ['CADDY_HTTP_PORT', '8081'],
+      ['CADDY_HTTP_PORT', '0.0.0.0:8081'],
+      ['CADDY_HTTPS_PORT', ''],
+      ['CADDY_HTTPS_PORT', '127.0.0.1:8081'],
+      ['CADDYFILE', 'Caddyfile.custom'],
+    ])('refuses %s=%s', (key, value) => {
+      Object.assign(cfg, behind, { [key]: value });
+      expect(run().status).not.toBe(0);
+    });
+    it('refuses its ports or two hops with the direct Caddyfile', () => {
+      cfg.CADDY_HTTP_PORT = '127.0.0.1:8081';
+      expect(run().status).not.toBe(0);
+      delete cfg.CADDY_HTTP_PORT;
+      cfg.TRUST_PROXY = '2';
+      expect(run().status).not.toBe(0);
+    });
   });
   it('refuses a readable-by-others env file', () => {
     expect(run(0o644).status).not.toBe(0);
