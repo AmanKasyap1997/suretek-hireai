@@ -34,9 +34,18 @@ if [[ -n $(dc ps --status running -q api) ]]; then
   dc stop -t 60 api >/dev/null
 fi
 # All data-changing maintenance shares the operation lock. API writes are stopped.
-dc exec -T postgres pg_dump -U postgres -d hireai -Fc > "$work/database.dump"
-dc exec -T postgres pg_dumpall -U postgres --globals-only > "$work/globals.sql"
-dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -At -U postgres -d hireai < "$DEPLOY_DIR/row-counts.sql" > "$work/row-counts.txt"
+if external_db; then
+  # The admin role reads past row-level security, as the bundled superuser does.
+  database=$(app_database)
+  db_client "$database" pg_dump -Fc > "$work/database.dump"
+  # Roles live on the shared server; recreate them with deploy/external-db-init.sh.
+  echo '-- External PostgreSQL: roles are recreated by deploy/external-db-init.sh.' > "$work/globals.sql"
+  db_client "$database" psql -X -v ON_ERROR_STOP=1 -At < "$DEPLOY_DIR/row-counts.sql" > "$work/row-counts.txt"
+else
+  dc exec -T postgres pg_dump -U postgres -d hireai -Fc > "$work/database.dump"
+  dc exec -T postgres pg_dumpall -U postgres --globals-only > "$work/globals.sql"
+  dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -At -U postgres -d hireai < "$DEPLOY_DIR/row-counts.sql" > "$work/row-counts.txt"
+fi
 tar -C "$DATA_DIR/resumes" -cpf "$work/resumes.tar" .
 archive="$BACKUP_DIR/hireai-$(date -u +%Y%m%dT%H%M%S)-$$.tar.age"
 tar -C "$work" -cf - database.dump globals.sql row-counts.txt resumes.tar | age -r "$BACKUP_AGE_RECIPIENT" -o "$archive.partial"

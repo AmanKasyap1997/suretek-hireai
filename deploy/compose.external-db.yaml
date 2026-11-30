@@ -1,0 +1,41 @@
+# External PostgreSQL instead of the bundled `postgres` service. The deploy
+# scripts add this file automatically when DATABASE_URL is set in .env
+# (deploy/common.sh); use ./deploy/dc.sh for manual Compose commands.
+# See deploy/README.md "External PostgreSQL". Needs Docker Compose 2.24.4+.
+
+x-external-db: &external-db
+  # The database server's own address from inside a container: use
+  # host.docker.internal in the URLs when PostgreSQL runs on this machine.
+  extra_hosts: ['host.docker.internal:host-gateway']
+
+services:
+  api:
+    <<: *external-db
+    depends_on: !override
+      clamav: { condition: service_healthy }
+    environment:
+      PGSSLMODE: ${PGSSLMODE:-disable}
+
+  migrate:
+    <<: *external-db
+    depends_on: !reset {}
+    # The internal backend network has no route out of Docker.
+    networks: !override [egress]
+    environment:
+      PGSSLMODE: ${PGSSLMODE:-disable}
+
+  # PostgreSQL client tools for role setup, backups and restore drills.
+  db-client:
+    <<: *external-db
+    image: ${PG_CLIENT_IMAGE:-postgres:17-bookworm}
+    profiles: [tools]
+    read_only: true
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    init: true
+    user: '999:999'
+    mem_limit: 512m
+    restart: 'no'
+    networks: [egress]
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=32m,uid=999,gid=999']
+    healthcheck: { disable: true }

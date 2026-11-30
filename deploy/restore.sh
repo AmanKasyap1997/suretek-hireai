@@ -22,9 +22,16 @@ for file in database.dump globals.sql row-counts.txt resumes.tar; do
 done
 # Never replay globals into a live cluster. Inspect encrypted globals on a separate
 # recovery cluster, then run the normal role initializer before restoring data.
-dc exec -T postgres createdb -U postgres -O hireai_owner "$scratch"
-dc exec -T postgres pg_restore -U postgres --exit-on-error -d "$scratch" < "$work/database.dump"
-dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -At -U postgres -d "$scratch" < "$DEPLOY_DIR/row-counts.sql" > "$work/restored-counts.txt"
+if external_db; then
+  parse_pg_url "$DATABASE_ADMIN_URL"
+  db_client "$PG_URL_DB" createdb -O hireai_owner "$scratch"
+  db_client "$scratch" pg_restore --exit-on-error -d "$scratch" < "$work/database.dump"
+  db_client "$scratch" psql -X -v ON_ERROR_STOP=1 -At < "$DEPLOY_DIR/row-counts.sql" > "$work/restored-counts.txt"
+else
+  dc exec -T postgres createdb -U postgres -O hireai_owner "$scratch"
+  dc exec -T postgres pg_restore -U postgres --exit-on-error -d "$scratch" < "$work/database.dump"
+  dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -At -U postgres -d "$scratch" < "$DEPLOY_DIR/row-counts.sql" > "$work/restored-counts.txt"
+fi
 diff -u "$work/row-counts.txt" "$work/restored-counts.txt"
 # Verify the resume archive can be read; extraction occurs only in a scratch folder.
 mkdir "$work/resumes"

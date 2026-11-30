@@ -43,4 +43,21 @@ case ${CADDYFILE:-Caddyfile} in
   *) fail 'CADDYFILE must be Caddyfile or Caddyfile.behind-proxy' ;;
 esac
 [[ -z ${HEALTHCHECK_PING_URL:-} || $HEALTHCHECK_PING_URL == https://* ]] || fail 'healthcheck ping must use HTTPS'
+if external_db; then
+  # External PostgreSQL: the app and migrations use the two limited roles that
+  # deploy/external-db-init.sh creates with these generated passwords.
+  url_hint='use postgresql://user:password@host:port/database and percent-encode the password (@ as %40)'
+  parse_pg_url "$DATABASE_URL" || fail "invalid DATABASE_URL: $url_hint"
+  [[ $PG_URL_USER == hireai_app && $PG_URL_PASSWORD == "$HIREAI_APP_PASSWORD" ]] || fail 'DATABASE_URL must use hireai_app with HIREAI_APP_PASSWORD'
+  [[ $PG_URL_HOST != postgres ]] || fail 'DATABASE_URL points at the bundled database; remove it to use the bundled one'
+  app_target="$PG_URL_HOST:$PG_URL_PORT/$PG_URL_DB"
+  [[ $PG_URL_DB != postgres && $PG_URL_DB != template* && ! $PG_URL_DB =~ ^hireai_restore_ ]] || fail 'DATABASE_URL needs a dedicated HireAI database'
+  parse_pg_url "${DATABASE_MIGRATION_URL:-}" || fail "invalid DATABASE_MIGRATION_URL: $url_hint"
+  [[ $PG_URL_USER == hireai_owner && $PG_URL_PASSWORD == "$HIREAI_OWNER_PASSWORD" ]] || fail 'DATABASE_MIGRATION_URL must use hireai_owner with HIREAI_OWNER_PASSWORD'
+  [[ "$PG_URL_HOST:$PG_URL_PORT/$PG_URL_DB" == "$app_target" ]] || fail 'DATABASE_URL and DATABASE_MIGRATION_URL must name the same server and database'
+  parse_pg_url "${DATABASE_ADMIN_URL:-}" || fail "invalid DATABASE_ADMIN_URL: $url_hint"
+  [[ ! $PG_URL_USER =~ ^hireai_(app|owner)$ ]] || fail 'DATABASE_ADMIN_URL must be an administrative role, not hireai_app or hireai_owner'
+  [[ "$PG_URL_HOST:$PG_URL_PORT" == "${app_target%/*}" ]] || fail 'DATABASE_ADMIN_URL must name the same server as DATABASE_URL'
+  [[ ${PGSSLMODE:-disable} =~ ^(disable|require)$ ]] || fail 'PGSSLMODE must be disable or require'
+fi
 echo 'Preflight configuration passed'

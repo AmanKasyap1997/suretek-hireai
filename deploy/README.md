@@ -45,6 +45,39 @@ TRUST_PROXY=2                    # front server + Caddy
 
 Preflight enforces this combination and refuses non-local ports. For Apache 2.4.47+, start from [apache/hireai.conf.example](apache/hireai.conf.example): enable `ssl proxy proxy_http proxy_wstunnel headers rewrite`, obtain the certificate with Certbot, then `apache2ctl configtest` and reload. The front server must set `X-Forwarded-Proto https`, append to `X-Forwarded-For`, pass WebSocket upgrades (AI phone-call audio) and allow 6 MB request bodies. Caddy trusts forwarded headers only from private addresses, which is how Docker presents the host. `PUBLIC_API_BASE_URL` still defaults to `https://$DOMAIN`. HSTS, CSP and the other security headers still come from HireAI. Deploy, backup and readiness checks are unchanged because they use `https://$DOMAIN`.
 
+## External PostgreSQL
+
+By default HireAI runs its own PostgreSQL container. To use an existing PostgreSQL 13+ server instead (on this machine or elsewhere), set three URLs in `.env`. Percent-encode reserved characters in passwords (`@` as `%40`, a space as `%20`):
+
+```sh
+DATABASE_URL=postgresql://hireai_app:<HIREAI_APP_PASSWORD>@host.docker.internal:5432/hireai
+DATABASE_MIGRATION_URL=postgresql://hireai_owner:<HIREAI_OWNER_PASSWORD>@host.docker.internal:5432/hireai
+DATABASE_ADMIN_URL=postgresql://<superuser>:<password>@host.docker.internal:5432/postgres
+# PGSSLMODE=require            # for a server that requires TLS
+```
+
+- `host.docker.internal` reaches PostgreSQL on this machine from the containers; use the server's address for a remote one.
+- The app and migrations must use the limited `hireai_app` and `hireai_owner` roles with the generated passwords; preflight refuses anything else. The API also refuses to start as a superuser, a BYPASSRLS role or a table owner, because row-level security isolates organizations.
+- `DATABASE_ADMIN_URL` must be a superuser. It creates the roles and makes backups, which read past the forced row-level security. HireAI's processes never use it.
+- The `hireai` database may already exist if it is empty. Setup refuses a database that has tables owned by anyone other than `hireai_owner`.
+
+With `DATABASE_URL` set, the scripts add [compose.external-db.yaml](compose.external-db.yaml) (Docker Compose 2.24.4+), never start the bundled `postgres` service, and run PostgreSQL client tools in a throwaway `postgres:17` container (`PG_CLIENT_IMAGE` for a newer server). Use `./deploy/dc.sh` for manual Compose commands. First deployment, instead of starting `postgres`:
+
+```sh
+./deploy/preflight.sh
+./deploy/external-db-init.sh     # checks the server; creates/updates the roles; repeatable
+./deploy/dc.sh pull clamav api migrate caddy
+./deploy/dc.sh run --rm --no-deps migrate
+```
+
+For PostgreSQL on this machine, the containers connect through Docker's bridge (`172.17.0.1`):
+
+- In `postgresql.conf`, set `listen_addresses = 'localhost,172.17.0.1'`.
+- In `pg_hba.conf`, allow `host <database> hireai_app,hireai_owner,<superuser> 172.16.0.0/12 scram-sha-256` and `host postgres,hireai_restore_drill <superuser> 172.16.0.0/12 scram-sha-256`.
+- Order PostgreSQL after Docker (`systemctl edit postgresql` → `[Unit] After=docker.service`) so that bridge address exists when PostgreSQL starts.
+
+Never listen on a public address without a firewall. Backups dump the database with the superuser and contain no role definitions; on recovery, run `external-db-init.sh` against the new server first. Restore drills create `hireai_restore_*` databases on the same server; drop them after review.
+
 ## Offsite backup setup
 
 Generate an age key pair on an independent recovery machine. Keep its private identity offline, separate from this server, and set only the public `age1...` recipient in `BACKUP_AGE_RECIPIENT`. Losing the private key prevents recovery. Provision an empty dedicated offsite directory, e.g. `BACKUP_RSYNC_DEST=backup@backup-host:/backups/hireai/`. Install a restricted SSH key and pin the host key through a separately verified channel. Optional `BACKUP_SSH_KEY_FILE`, `BACKUP_SSH_KNOWN_HOSTS` and `BACKUP_SSH_PORT` select the connection; defaults use deploy's SSH configuration and port 22. Batch mode and strict host-key checking are mandatory.

@@ -127,6 +127,102 @@ describe('production deployment preflight', () => {
       expect(run().status).not.toBe(0);
     });
   });
+  describe('external PostgreSQL', () => {
+    const external = () => ({
+      DATABASE_URL: `postgresql://hireai_app:${cfg.HIREAI_APP_PASSWORD}@host.docker.internal:5432/hireai`,
+      DATABASE_MIGRATION_URL: `postgresql://hireai_owner:${cfg.HIREAI_OWNER_PASSWORD}@host.docker.internal:5432/hireai`,
+      DATABASE_ADMIN_URL:
+        'postgresql://stkadmin:admin%40Pass@host.docker.internal:5432/postgres',
+    });
+    it('accepts the limited roles with the generated passwords', () => {
+      Object.assign(cfg, external());
+      expect(run().status).toBe(0);
+    });
+    it.each<[string, (urls: Record<string, string>) => void]>([
+      [
+        'the app connecting as an admin',
+        (u) => {
+          u.DATABASE_URL = u.DATABASE_ADMIN_URL.replace('/postgres', '/hireai');
+        },
+      ],
+      [
+        'a password other than HIREAI_APP_PASSWORD',
+        (u) => {
+          u.DATABASE_URL = u.DATABASE_URL.replace(
+            ':' + 'd'.repeat(64),
+            ':other',
+          );
+        },
+      ],
+      [
+        'migrations as hireai_app',
+        (u) => {
+          u.DATABASE_MIGRATION_URL = u.DATABASE_URL;
+        },
+      ],
+      [
+        'migrations on another database',
+        (u) => {
+          u.DATABASE_MIGRATION_URL = u.DATABASE_MIGRATION_URL.replace(
+            /hireai$/,
+            'other',
+          );
+        },
+      ],
+      [
+        'an admin URL on another server',
+        (u) => {
+          u.DATABASE_ADMIN_URL = u.DATABASE_ADMIN_URL.replace(
+            'host.docker.internal',
+            'db.example.test',
+          );
+        },
+      ],
+      [
+        'hireai_owner as the admin',
+        (u) => {
+          u.DATABASE_ADMIN_URL = u.DATABASE_MIGRATION_URL;
+        },
+      ],
+      [
+        'a missing admin URL',
+        (u) => {
+          delete u.DATABASE_ADMIN_URL;
+        },
+      ],
+      [
+        'an unencoded @ in the admin password',
+        (u) => {
+          u.DATABASE_ADMIN_URL = u.DATABASE_ADMIN_URL.replace('%40', '@');
+        },
+      ],
+      [
+        'the bundled database host',
+        (u) => {
+          u.DATABASE_URL = u.DATABASE_URL.replace(
+            'host.docker.internal',
+            'postgres',
+          );
+        },
+      ],
+      [
+        'the postgres maintenance database',
+        (u) => {
+          u.DATABASE_URL = u.DATABASE_URL.replace(/hireai$/, 'postgres');
+          u.DATABASE_MIGRATION_URL = u.DATABASE_MIGRATION_URL.replace(
+            /hireai$/,
+            'postgres',
+          );
+        },
+      ],
+    ])('refuses %s', (_name, change) => {
+      const urls = external();
+      change(urls);
+      Object.assign(cfg, urls);
+      if (!urls.DATABASE_ADMIN_URL) delete cfg.DATABASE_ADMIN_URL;
+      expect(run().status).not.toBe(0);
+    });
+  });
   it('refuses a readable-by-others env file', () => {
     expect(run(0o644).status).not.toBe(0);
   });

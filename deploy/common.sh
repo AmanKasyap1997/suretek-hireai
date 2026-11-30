@@ -14,7 +14,38 @@ DATA_DIR=${DATA_DIR:-/srv/hireai/data}
 export DATA_DIR
 mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
-dc() { docker compose --env-file "$ENV_FILE" -f "$DEPLOY_DIR/compose.prod.yaml" "$@"; }
+COMPOSE_FILES=(-f "$DEPLOY_DIR/compose.prod.yaml")
+# DATABASE_URL in .env selects an external PostgreSQL instead of the bundled one.
+external_db() { [[ -n ${DATABASE_URL:-} ]]; }
+if external_db; then COMPOSE_FILES+=(-f "$DEPLOY_DIR/compose.external-db.yaml"); fi
+dc() { docker compose --env-file "$ENV_FILE" "${COMPOSE_FILES[@]}" "$@"; }
+
+# Splits postgresql://user:password@host[:port]/database[?options] into PG_URL_*.
+# Reserved characters in the password must be percent-encoded (@ as %40).
+parse_pg_url() {
+  local pattern='^postgres(ql)?://([A-Za-z0-9_]+):([^@/?#]+)@([A-Za-z0-9._-]+)(:([0-9]{1,5}))?/([A-Za-z0-9_]+)(\?[^#]*)?$'
+  [[ ${1:-} =~ $pattern ]] || return 1
+  PG_URL_USER=${BASH_REMATCH[2]}
+  PG_URL_PASSWORD=$(printf '%b' "${BASH_REMATCH[3]//%/\\x}")
+  PG_URL_HOST=${BASH_REMATCH[4]}
+  PG_URL_PORT=${BASH_REMATCH[6]:-5432}
+  PG_URL_DB=${BASH_REMATCH[7]}
+}
+
+# Runs a PostgreSQL client tool against the external server as DATABASE_ADMIN_URL's
+# role, connected to database $1. Credentials travel as environment variables, never
+# command-line arguments.
+db_client() {
+  local database=$1
+  shift
+  (
+    parse_pg_url "${DATABASE_ADMIN_URL:-}" || { echo 'Invalid DATABASE_ADMIN_URL' >&2; exit 1; }
+    export PGHOST=$PG_URL_HOST PGPORT=$PG_URL_PORT PGUSER=$PG_URL_USER PGPASSWORD=$PG_URL_PASSWORD
+    export PGDATABASE=$database PGSSLMODE=${PGSSLMODE:-disable}
+    dc run --rm --no-deps -T -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE db-client "$@"
+  )
+}
+app_database() { parse_pg_url "$DATABASE_URL" && printf '%s' "$PG_URL_DB"; }
 lock_operations() {
   # Child backup inherits FD 9 from deploy. Never set this variable manually.
   if [[ ${HIREAI_LOCK_HELD:-} != 1 ]]; then
