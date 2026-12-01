@@ -29,9 +29,9 @@ finish() {
   exit "$status"
 }
 trap finish EXIT
-if [[ -n $(dc ps --status running -q api) ]]; then
+if api_running; then
   api_was_running=true
-  dc stop -t 60 api >/dev/null
+  stop_api
 fi
 # All data-changing maintenance shares the operation lock. API writes are stopped.
 if external_db; then

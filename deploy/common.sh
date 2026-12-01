@@ -14,6 +14,15 @@ DATA_DIR=${DATA_DIR:-/srv/hireai/data}
 export DATA_DIR
 mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
+# DEPLOY_MODE=pm2: Node.js under PM2 on this machine, Apache serving the console
+# (deploy/pm2/README.md). Otherwise Docker Compose.
+pm2_mode() { [[ ${DEPLOY_MODE:-docker} == pm2 ]]; }
+PM2_APP=hireai-api
+if pm2_mode && [[ -n ${HIREAI_NODE_BIN:-} ]]; then
+  # A dedicated Node.js 24 (e.g. nvm) for timers that do not read a login shell.
+  PATH="$HIREAI_NODE_BIN:$PATH"
+  export PATH
+fi
 COMPOSE_FILES=(-f "$DEPLOY_DIR/compose.prod.yaml")
 # DATABASE_URL in .env selects an external PostgreSQL instead of the bundled one.
 external_db() { [[ -n ${DATABASE_URL:-} ]]; }
@@ -39,6 +48,12 @@ db_client() {
   local database=$1
   shift
   parse_pg_url "${DATABASE_ADMIN_URL:-}" || { echo 'Invalid DATABASE_ADMIN_URL' >&2; return 1; }
+  if pm2_mode; then
+    # The server's own client tools (postgresql-client), matching its version.
+    PGHOST=$PG_URL_HOST PGPORT=$PG_URL_PORT PGUSER=$PG_URL_USER PGPASSWORD=$PG_URL_PASSWORD \
+      PGDATABASE=$database PGSSLMODE=${PGSSLMODE:-disable} "$@"
+    return
+  fi
   # Assignments before the call reach `docker compose` only, for this command.
   PGHOST=$PG_URL_HOST PGPORT=$PG_URL_PORT PGUSER=$PG_URL_USER PGPASSWORD=$PG_URL_PASSWORD \
     PGDATABASE=$database PGSSLMODE=${PGSSLMODE:-disable} \
@@ -67,8 +82,36 @@ backup_rsync() {
   rsync --timeout=120 -e "$ssh_rsh" "$@"
 }
 
+# The API's local readiness, for PM2 mode (Docker uses its health check).
+api_ready() { curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:${PORT:-3000}/api/v1/health/ready" 2>/dev/null; }
+wait_api_ready() {
+  local attempt
+  for ((attempt=0; attempt<45; attempt++)); do
+    api_ready && return 0
+    sleep 2
+  done
+  echo 'The API did not become ready' >&2
+  return 1
+}
+api_running() {
+  if pm2_mode; then
+    # jlist's JSON is its last line: starting the PM2 daemon prints a banner first.
+    [[ $(pm2 jlist 2>/dev/null | tail -n 1 | jq -r --arg name "$PM2_APP" '[.[] | select(.name == $name) | .pm2_env.status] | first // ""' 2>/dev/null) == online ]]
+  else
+    [[ -n $(dc ps --status running -q api) ]]
+  fi
+}
+stop_api() {
+  if pm2_mode; then pm2 stop "$PM2_APP" >/dev/null; else dc stop -t 60 api >/dev/null; fi
+}
+
 start_existing_api() {
   local container attempt
+  if pm2_mode; then
+    pm2 start "$PM2_APP" >/dev/null || return 1
+    wait_api_ready
+    return
+  fi
   container=$(dc ps -aq api)
   [[ -n $container ]] || return 1
   docker start "$container" >/dev/null || return 1

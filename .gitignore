@@ -20,3 +20,5 @@ work/
 
 web/test-results/
 web/playwright-report/
+web/dist.next/
+web/dist.old/

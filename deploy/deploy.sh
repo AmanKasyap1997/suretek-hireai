@@ -2,6 +2,7 @@
 set -euo pipefail
 # shellcheck source=deploy/common.sh
 source "$(dirname "$0")/common.sh"
+if pm2_mode; then exec "$DEPLOY_DIR/pm2/deploy.sh" "$@"; fi
 "$DEPLOY_DIR/preflight.sh"
 lock_operations
 # Do not print expanded Compose configuration: it contains secrets.

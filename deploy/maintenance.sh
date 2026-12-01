@@ -9,4 +9,14 @@ case ${1:-} in
   retention) command=retention ;;
   *) echo 'Usage: maintenance.sh scan|retention' >&2; exit 1 ;;
 esac
-dc run --rm --no-deps api npm run "$command" -- --tenant-id "${TENANT_ID:?}" --actor-id "${MAINTENANCE_ACTOR_ID:?}"
+if pm2_mode; then
+  # The compiled scripts behind those npm commands (see package.json).
+  case $command in
+    documents:scan) script=dist/scripts/documents-scan.js ;;
+    retention) script=dist/scripts/retention.js ;;
+  esac
+  cd "$ROOT_DIR"
+  node "$script" --tenant-id "${TENANT_ID:?}" --actor-id "${MAINTENANCE_ACTOR_ID:?}"
+else
+  dc run --rm --no-deps api npm run "$command" -- --tenant-id "${TENANT_ID:?}" --actor-id "${MAINTENANCE_ACTOR_ID:?}"
+fi

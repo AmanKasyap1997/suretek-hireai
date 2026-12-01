@@ -90,8 +90,10 @@ export class DbService implements DbClient, OnModuleInit, OnModuleDestroy {
                WHERE a.attrelid=c.oid AND a.attname='tenant_id'
                  AND a.attnum>0 AND NOT a.attisdropped
              ))
+             -- MEMBER (any membership, also one usable only through SET ROLE)
+             -- works on PostgreSQL 13+; the 'SET' privilege exists only on 16+.
              AND (pg_has_role(current_user,c.relowner,'USAGE')
-                  OR pg_has_role(current_user,c.relowner,'SET'))
+                  OR pg_has_role(current_user,c.relowner,'MEMBER'))
          ) AS owns_tenant_tables
        FROM pg_roles r WHERE r.rolname=current_user`,
     );

@@ -3,7 +3,11 @@ set -euo pipefail
 # shellcheck source=deploy/common.sh
 source "$(dirname "$0")/common.sh"
 fail() { echo "Preflight: $1" >&2; exit 1; }
-required=(DOMAIN ACME_EMAIL IMAGE_TAG JWT_SECRET POSTGRES_ADMIN_PASSWORD HIREAI_OWNER_PASSWORD HIREAI_APP_PASSWORD MALWARE_SCANNER CAPTCHA_PROVIDER TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY EMAIL_ADAPTER SMTP_HOST SMTP_USER SMTP_PASSWORD SMTP_FROM PUBLIC_WEB_BASE_URL CORS_ORIGINS BACKUP_AGE_RECIPIENT BACKUP_RSYNC_DEST TENANT_ID MAINTENANCE_ACTOR_ID)
+[[ ${DEPLOY_MODE:-docker} =~ ^(docker|pm2)$ ]] || fail 'DEPLOY_MODE must be docker or pm2'
+# Images and certificates belong to Docker mode; PM2 mode builds here behind Apache.
+docker_only=(ACME_EMAIL IMAGE_TAG)
+pm2_mode && docker_only=()
+required=(DOMAIN "${docker_only[@]}" JWT_SECRET POSTGRES_ADMIN_PASSWORD HIREAI_OWNER_PASSWORD HIREAI_APP_PASSWORD MALWARE_SCANNER CAPTCHA_PROVIDER TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY EMAIL_ADAPTER SMTP_HOST SMTP_USER SMTP_PASSWORD SMTP_FROM PUBLIC_WEB_BASE_URL CORS_ORIGINS BACKUP_AGE_RECIPIENT BACKUP_RSYNC_DEST TENANT_ID MAINTENANCE_ACTOR_ID)
 for key in "${required[@]}"; do [[ -n ${!key:-} ]] || fail "missing $key"; done
 for key in POSTGRES_ADMIN_PASSWORD HIREAI_OWNER_PASSWORD HIREAI_APP_PASSWORD JWT_SECRET; do
   value=${!key}
@@ -11,7 +15,7 @@ for key in POSTGRES_ADMIN_PASSWORD HIREAI_OWNER_PASSWORD HIREAI_APP_PASSWORD JWT
 done
 [[ $POSTGRES_ADMIN_PASSWORD != "$HIREAI_OWNER_PASSWORD" && $POSTGRES_ADMIN_PASSWORD != "$HIREAI_APP_PASSWORD" && $HIREAI_OWNER_PASSWORD != "$HIREAI_APP_PASSWORD" ]] || fail 'database passwords must differ'
 [[ $DOMAIN =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$ && ! $DOMAIN =~ example\.(com|org|net)$|localhost ]] || fail 'a real DNS domain is required'
-[[ $IMAGE_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'IMAGE_TAG must be a version tag'
+pm2_mode || [[ $IMAGE_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'IMAGE_TAG must be a version tag'
 [[ $PUBLIC_WEB_BASE_URL =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || fail 'PUBLIC_WEB_BASE_URL must be an HTTPS origin'
 IFS=',' read -ra origins <<< "$CORS_ORIGINS"
 [[ ${#origins[@]} -gt 0 && $CORS_ORIGINS != *, ]] || fail 'exact CORS origins required'
@@ -59,5 +63,19 @@ if external_db; then
   [[ ! $PG_URL_USER =~ ^hireai_(app|owner)$ ]] || fail 'DATABASE_ADMIN_URL must be an administrative role, not hireai_app or hireai_owner'
   [[ "$PG_URL_HOST:$PG_URL_PORT" == "${app_target%/*}" ]] || fail 'DATABASE_ADMIN_URL must name the same server as DATABASE_URL'
   [[ ${PGSSLMODE:-disable} =~ ^(disable|require)$ ]] || fail 'PGSSLMODE must be disable or require'
+fi
+if pm2_mode; then
+  # Docker Compose supplies these in Docker mode; here they come from .env.
+  external_db || fail 'DEPLOY_MODE=pm2 needs DATABASE_URL, DATABASE_MIGRATION_URL and DATABASE_ADMIN_URL'
+  [[ $DATABASE_URL != *@host.docker.internal* ]] || fail 'DEPLOY_MODE=pm2 runs on this machine: use 127.0.0.1 (not host.docker.internal) in the database URLs'
+  [[ ${NODE_ENV:-} == production ]] || fail 'NODE_ENV=production required'
+  # Only Apache may reach the API.
+  [[ ${HOST:-} == 127.0.0.1 ]] || fail 'HOST=127.0.0.1 required: the API must not listen publicly'
+  [[ ${PORT:-3000} =~ ^[0-9]{2,5}$ ]] || fail 'PORT must be a port number'
+  [[ ${SWAGGER_ENABLED:-} == false ]] || fail 'SWAGGER_ENABLED=false required'
+  [[ ${RESUME_STORAGE_ROOT:-} == "$DATA_DIR/resumes" ]] || fail "RESUME_STORAGE_ROOT=$DATA_DIR/resumes required, so backups include resumes"
+  [[ ${TURNSTILE_EXPECTED_HOSTNAME:-} == "$DOMAIN" && ${TURNSTILE_EXPECTED_ACTION:-} == apply ]] || fail "TURNSTILE_EXPECTED_HOSTNAME=$DOMAIN and TURNSTILE_EXPECTED_ACTION=apply required"
+  [[ ${PUBLIC_API_BASE_URL:-} == "https://$DOMAIN" ]] || fail "PUBLIC_API_BASE_URL=https://$DOMAIN required (AI phone calls reach the API there)"
+  [[ ${CLAMAV_HOST:-127.0.0.1} == 127.0.0.1 || ${CLAMAV_HOST:-} == localhost ]] || fail 'CLAMAV_HOST must be this machine'
 fi
 echo 'Preflight configuration passed'

@@ -36,7 +36,9 @@ HEALTHCHECK_PING_URL=
 TENANT_ID=
 MAINTENANCE_ACTOR_ID=
 CONFIG
-  for key in JWT_SECRET POSTGRES_ADMIN_PASSWORD HIREAI_OWNER_PASSWORD HIREAI_APP_PASSWORD; do
+  # INTEGRATION_ENCRYPTION_KEY encrypts connected integrations: keep a copy and
+  # never change it, or every integration must be reconnected.
+  for key in JWT_SECRET POSTGRES_ADMIN_PASSWORD HIREAI_OWNER_PASSWORD HIREAI_APP_PASSWORD INTEGRATION_ENCRYPTION_KEY; do
     value=$(secret)
     printf '%s=%s\n' "$key" "$value"
   done

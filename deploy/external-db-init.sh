@@ -31,6 +31,13 @@ fi
 
 echo "Creating or updating roles hireai_owner and hireai_app, and database $database..."
 parse_pg_url "$DATABASE_ADMIN_URL"
+if pm2_mode; then
+  PGHOST=$PG_URL_HOST PGPORT=$PG_URL_PORT PGPASSWORD=$PG_URL_PASSWORD PGSSLMODE=${PGSSLMODE:-disable} \
+    POSTGRES_USER=$admin_user POSTGRES_DB=$admin_database HIREAI_DATABASE=$database \
+    bash "$ROOT_DIR/database/init/01-create-roles.sh"
+  echo 'Done. Next: ./deploy/pm2/deploy.sh'
+  exit 0
+fi
 PGHOST=$PG_URL_HOST PGPORT=$PG_URL_PORT PGPASSWORD=$PG_URL_PASSWORD PGSSLMODE=${PGSSLMODE:-disable} \
   POSTGRES_USER=$admin_user POSTGRES_DB=$admin_database HIREAI_DATABASE=$database \
   dc run --rm --no-deps -T \

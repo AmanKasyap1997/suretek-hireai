@@ -127,6 +127,57 @@ describe('production deployment preflight', () => {
       expect(run().status).not.toBe(0);
     });
   });
+  describe('DEPLOY_MODE=pm2', () => {
+    const pm2 = () => ({
+      DEPLOY_MODE: 'pm2',
+      NODE_ENV: 'production',
+      HOST: '127.0.0.1',
+      PORT: '3000',
+      SWAGGER_ENABLED: 'false',
+      DATA_DIR: '/srv/hireai/data',
+      RESUME_STORAGE_ROOT: '/srv/hireai/data/resumes',
+      TURNSTILE_EXPECTED_HOSTNAME: cfg.DOMAIN,
+      TURNSTILE_EXPECTED_ACTION: 'apply',
+      PUBLIC_API_BASE_URL: `https://${cfg.DOMAIN}`,
+      DATABASE_URL: `postgresql://hireai_app:${cfg.HIREAI_APP_PASSWORD}@127.0.0.1:5432/hireai`,
+      DATABASE_MIGRATION_URL: `postgresql://hireai_owner:${cfg.HIREAI_OWNER_PASSWORD}@127.0.0.1:5432/hireai`,
+      DATABASE_ADMIN_URL:
+        'postgresql://stkadmin:admin%40Pass@127.0.0.1:5432/postgres',
+    });
+    it('accepts a complete configuration without image or certificate settings', () => {
+      Object.assign(cfg, pm2());
+      delete cfg.IMAGE_TAG;
+      delete cfg.ACME_EMAIL;
+      expect(run().status).toBe(0);
+    });
+    it.each([
+      ['DEPLOY_MODE', 'kubernetes'],
+      ['HOST', '0.0.0.0'],
+      ['NODE_ENV', 'development'],
+      ['SWAGGER_ENABLED', 'true'],
+      ['RESUME_STORAGE_ROOT', 'var/private/resumes'],
+      ['TURNSTILE_EXPECTED_HOSTNAME', 'other.suretek.test'],
+      ['PUBLIC_API_BASE_URL', 'http://careers.suretek.test'],
+      ['CLAMAV_HOST', 'clamav.example.test'],
+      ['TRUST_PROXY', '2'],
+    ])('refuses %s=%s', (key, value) => {
+      Object.assign(cfg, pm2(), { [key]: value });
+      expect(run().status).not.toBe(0);
+    });
+    it('refuses without its database or with the Docker host name', () => {
+      Object.assign(cfg, pm2());
+      delete cfg.DATABASE_URL;
+      expect(run().status).not.toBe(0);
+      Object.assign(cfg, pm2());
+      for (const key of [
+        'DATABASE_URL',
+        'DATABASE_MIGRATION_URL',
+        'DATABASE_ADMIN_URL',
+      ])
+        cfg[key] = cfg[key].replace('127.0.0.1', 'host.docker.internal');
+      expect(run().status).not.toBe(0);
+    });
+  });
   describe('external PostgreSQL', () => {
     const external = () => ({
       DATABASE_URL: `postgresql://hireai_app:${cfg.HIREAI_APP_PASSWORD}@host.docker.internal:5432/hireai`,

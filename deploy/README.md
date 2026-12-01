@@ -1,5 +1,7 @@
 # One-server production runbook
 
+> Without Docker (built on the server, API under PM2 behind Apache, the server's own PostgreSQL and ClamAV): see [pm2/README.md](pm2/README.md).
+
 Target: one Ubuntu 24.04 Docker Compose v2 server, one tenant. Allocate at least 4 vCPU, 8 GB RAM and monitored SSD capacity; ClamAV has a 3 GB limit. There is no HA, frontend, AI screening, queue or call dispatch. RPO is the last successful daily offsite backup; measure RTO in a restore drill. Scripts require Bash, Compose v2 with `up --wait`, age, rsync/SSH, curl, jq, openssl, tar and util-linux/flock. Production pulls a released version tag, never builds on the server.
 
 ## Server hardening

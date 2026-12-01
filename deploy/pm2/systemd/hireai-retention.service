@@ -1,0 +1,20 @@
+# DEPLOY_MODE=pm2 version of deploy/systemd/hireai-retention.service (same timer).
+# Set User/Group to the account that runs PM2 (see deploy/pm2/README.md).
+[Unit]
+Description=HireAI retention
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+WorkingDirectory=/srv/hireai
+Environment=ENV_FILE=/srv/hireai/.env
+ExecStart=/srv/hireai/deploy/maintenance.sh retention
+TimeoutStartSec=30min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+# The PM2 daemon and its socket live in the user's home (~/.pm2).
+ProtectSystem=full

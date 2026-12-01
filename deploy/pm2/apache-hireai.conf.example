@@ -1,0 +1,74 @@
+# Apache site for DEPLOY_MODE=pm2: serves the console build and forwards /api/
+# to the API under PM2. Mirrors deploy/caddy/hireai.caddy (headers, limits).
+# Replace hireai.example.com with DOMAIN, and 3000 with PORT if you changed it.
+# Needs Apache 2.4.47+ and:
+#   sudo a2enmod ssl proxy proxy_http proxy_wstunnel headers rewrite alias
+# See deploy/pm2/README.md.
+
+<VirtualHost *:80>
+    ServerName hireai.example.com
+    RewriteEngine On
+    RewriteRule ^ https://%{SERVER_NAME}%{REQUEST_URI} [END,NE,R=permanent]
+</VirtualHost>
+
+<IfModule mod_ssl.c>
+<VirtualHost *:443>
+    ServerName hireai.example.com
+
+    # Only the console build is served as files: never the repository, .env or data.
+    DocumentRoot /srv/hireai/web/dist
+    <Directory /srv/hireai/web/dist>
+        Require all granted
+        Options -Indexes -FollowSymLinks
+        AllowOverride None
+    </Directory>
+    Alias /console /srv/hireai/web/dist
+
+    RedirectMatch 302 ^/$ /console/
+    # Verification emails sent before the console page existed linked here.
+    RedirectMatch 308 ^/contact-verification$ /console/contact-verification
+
+    # The API. upgrade=websocket carries AI phone-call and test-call audio;
+    # calls last up to CALL_MAX_SECONDS (600 s by default).
+    ProxyRequests Off
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto "https"
+    RequestHeader set X-Forwarded-Port "443"
+    ProxyPass        /api/ http://127.0.0.1:3000/api/ upgrade=websocket timeout=900
+    ProxyPassReverse /api/ http://127.0.0.1:3000/api/
+
+    # Request bodies: 1 MB, except resume uploads (5 MB plus form overhead).
+    <Location /api/>
+        LimitRequestBody 1048576
+    </Location>
+    <LocationMatch "^/api/v1/(public/[a-z0-9-]+/jobs/[0-9a-f-]+/applications|candidates/[0-9a-f-]+/documents)$">
+        LimitRequestBody 6291456
+    </LocationMatch>
+
+    # Security headers (as in deploy/caddy/hireai.caddy). HSTS covers subdomains
+    # of this name only.
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Referrer-Policy "no-referrer"
+    Header always set Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+    <Location /console>
+        # Console pages are client-side routes: unknown paths get the app.
+        FallbackResource /console/index.html
+        Header always set Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        # Public careers pages may show the Cloudflare Turnstile check. Matched on
+        # the original request line: the fallback serves them as /console/index.html.
+        Header always set Content-Security-Policy "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" "expr=%{THE_REQUEST} =~ m#^[A-Z]+ /console/careers([/?]| )#"
+        Header always set Cache-Control "no-store"
+    </Location>
+    <Location /console/assets/>
+        # A missing asset is a 404, never the app page.
+        FallbackResource disabled
+        Header always set Cache-Control "public, max-age=31536000, immutable"
+    </Location>
+
+    SSLCertificateFile /etc/letsencrypt/live/hireai.example.com/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/hireai.example.com/privkey.pem
+    Include /etc/letsencrypt/options-ssl-apache.conf
+</VirtualHost>
+</IfModule>
