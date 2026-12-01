@@ -10,7 +10,9 @@ fail() { echo "Deploy: $1" >&2; exit 1; }
 pm2_mode || fail 'set DEPLOY_MODE=pm2 in .env (Docker mode uses deploy/deploy.sh)'
 "$DEPLOY_DIR/preflight.sh"
 lock_operations
-for tool in git node npm pm2 pg_dump psql jq curl age rsync; do
+tools=(git node npm pm2 psql jq curl)
+backups_disabled || tools+=(pg_dump age rsync)
+for tool in "${tools[@]}"; do
   command -v "$tool" >/dev/null || fail "$tool is not installed (see deploy/pm2/README.md)"
 done
 [[ $(node -p 'process.versions.node.split(".")[0]') == 24 ]] || fail "Node.js 24 is required, found $(node -v); set HIREAI_NODE_BIN"

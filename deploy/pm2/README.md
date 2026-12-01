@@ -87,6 +87,16 @@ cd /srv/hireai && git fetch --tags && git checkout vX.Y.Z && ./deploy/deploy.sh
   - Migrations are forward-only: after a failed migration, restore the backup it made first ([../README.md](../README.md#restore-drill-and-disaster-recovery); `restore.sh` works in this mode too).
 - **Clean checkout:** it refuses to run with local changes to tracked files.
 
+## Running without backups
+
+If your organization decides not to keep backups, set `BACKUP_DISABLED_ACKNOWLEDGED=true` in `.env` and leave `BACKUP_AGE_RECIPIENT` and `BACKUP_RSYNC_DEST` empty. Then:
+
+- preflight no longer asks for the backup settings;
+- `deploy.sh` and `backup.sh` say that nothing was backed up, and continue;
+- the backup timer does nothing, so you can leave it out.
+
+Nothing is backed up, not even right before an update migrates the database. A failed update, a deleted organization or a lost disk then cannot be undone. Setting it back to `false` (with the two backup settings) turns backups on again.
+
 ## Operating
 
 | Task             | Command                                                                                      |

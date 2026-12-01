@@ -17,6 +17,8 @@ chmod 700 "$STATE_DIR"
 # DEPLOY_MODE=pm2: Node.js under PM2 on this machine, Apache serving the console
 # (deploy/pm2/README.md). Otherwise Docker Compose.
 pm2_mode() { [[ ${DEPLOY_MODE:-docker} == pm2 ]]; }
+# BACKUP_DISABLED_ACKNOWLEDGED=true: no backups at all, including before updates.
+backups_disabled() { [[ ${BACKUP_DISABLED_ACKNOWLEDGED:-false} == true ]]; }
 PM2_APP=hireai-api
 if pm2_mode && [[ -n ${HIREAI_NODE_BIN:-} ]]; then
   # A dedicated Node.js 24 (e.g. nvm) for timers that do not read a login shell.

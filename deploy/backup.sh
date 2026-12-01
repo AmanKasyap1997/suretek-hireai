@@ -6,6 +6,10 @@ source "$(dirname "$0")/common.sh"
 # Cover preflight/tool failures before the full cleanup trap can be installed.
 trap 'status=$?; if (( status != 0 )); then ping_status /fail; fi' EXIT
 "$DEPLOY_DIR/preflight.sh" >/dev/null
+if backups_disabled; then
+  echo 'Backups are turned off (BACKUP_DISABLED_ACKNOWLEDGED=true): nothing was backed up.' >&2
+  exit 0
+fi
 lock_operations
 for tool in age rsync tar; do command -v "$tool" >/dev/null; done
 BACKUP_DIR=${BACKUP_DIR:-$ROOT_DIR/var/backups}

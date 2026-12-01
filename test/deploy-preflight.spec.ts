@@ -274,6 +274,23 @@ describe('production deployment preflight', () => {
       expect(run().status).not.toBe(0);
     });
   });
+  describe('backups turned off', () => {
+    it('needs no backup settings once explicitly acknowledged', () => {
+      delete cfg.BACKUP_AGE_RECIPIENT;
+      delete cfg.BACKUP_RSYNC_DEST;
+      cfg.BACKUP_DISABLED_ACKNOWLEDGED = 'true';
+      expect(run().status).toBe(0);
+    });
+    it('still requires them without the acknowledgement', () => {
+      delete cfg.BACKUP_RSYNC_DEST;
+      cfg.BACKUP_DISABLED_ACKNOWLEDGED = 'false';
+      expect(run().status).not.toBe(0);
+    });
+    it('refuses an unclear acknowledgement', () => {
+      cfg.BACKUP_DISABLED_ACKNOWLEDGED = 'yes';
+      expect(run().status).not.toBe(0);
+    });
+  });
   it('refuses a readable-by-others env file', () => {
     expect(run(0o644).status).not.toBe(0);
   });
