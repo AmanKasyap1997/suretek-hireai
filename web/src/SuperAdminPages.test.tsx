@@ -7,8 +7,13 @@ import { AuthProvider } from './auth';
 import App from './App';
 import { localDateTime } from './SuperAdminPages';
 
-function setup(path: string) {
+function setup(path: string, organization?: Record<string, unknown>) {
   const fetcher = vi.fn(async (url: string, init: RequestInit) => {
+    if (
+      organization &&
+      url === `/api/v1/super-admin/organizations/${organization.id}`
+    )
+      return Response.json(organization);
     if (url === '/api/v1/auth/session')
       return Response.json({
         user: {
@@ -106,4 +111,89 @@ it('uses the entered organization ID for both the audit query and CSV export', a
 it('round trips a local date input without shifting the trial deadline', () => {
   const original = '2026-11-17T12:30:00.000Z';
   expect(new Date(localDateTime(original)).toISOString()).toBe(original);
+});
+
+it('corrects the organization admin’s email after confirming, and sends a reset link', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const fetcher = setup('/super-admin/organizations/org-1', {
+    id: 'org-1',
+    name: 'Suretek Infosoft',
+    status: 'active',
+    admin_user_id: 'admin-1',
+    admin_name: 'HR Admin',
+    admin_email: 'wrong@suretek.test',
+    last_invitation_id: 'inv-1',
+    limits: { max_users: 10, call_minutes_per_month: 0, storage_mb: 100 },
+    enabled_modules: [],
+    usage: {},
+    admins: [],
+  });
+  await screen.findByRole('heading', { name: 'Organization admin' });
+  const save = screen.getByRole('button', { name: 'Save admin details' });
+  expect(save).toBeDisabled();
+  const email = screen.getByLabelText('Admin email');
+  await userEvent.clear(email);
+  await userEvent.type(email, 'Right@suretek.test');
+  expect(screen.getByRole('note')).toHaveTextContent(
+    'only the new address can set one',
+  );
+  await userEvent.click(save);
+  expect(confirm).toHaveBeenCalledWith(
+    expect.stringContaining('to Right@suretek.test?'),
+  );
+  await waitFor(() =>
+    expect(
+      fetcher.mock.calls.find(
+        ([url, init]) =>
+          url === '/api/v1/super-admin/organizations/org-1/admin' &&
+          init.method === 'PATCH',
+      )?.[1].body,
+    ).toBe(
+      JSON.stringify({ fullName: 'HR Admin', email: 'Right@suretek.test' }),
+    ),
+  );
+  expect(
+    await screen.findByText(
+      'Saved. A link to set a password was emailed to the new address.',
+    ),
+  ).toBeVisible();
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Send password reset link' }),
+  );
+  await waitFor(() =>
+    expect(
+      fetcher.mock.calls.some(
+        ([url, init]) =>
+          url ===
+            '/api/v1/super-admin/organizations/org-1/admin/password-reset' &&
+          init.method === 'POST',
+      ),
+    ).toBe(true),
+  );
+  confirm.mockRestore();
+});
+
+it('does nothing when the email change is not confirmed', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const fetcher = setup('/super-admin/organizations/org-2', {
+    id: 'org-2',
+    name: 'Other',
+    status: 'suspended',
+    admin_user_id: 'admin-2',
+    admin_name: 'HR Admin',
+    admin_email: 'admin@other.test',
+    limits: { max_users: 10, call_minutes_per_month: 0, storage_mb: 100 },
+    enabled_modules: [],
+    usage: {},
+    admins: [],
+  });
+  await screen.findByRole('heading', { name: 'Organization admin' });
+  // Suspended: nothing can be changed until it is reactivated.
+  expect(
+    screen.getByRole('button', { name: 'Send password reset link' }),
+  ).toBeDisabled();
+  expect(
+    fetcher.mock.calls.some(([url]) => String(url).includes('/admin')),
+  ).toBe(false);
+  confirm.mockRestore();
 });

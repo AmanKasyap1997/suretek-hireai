@@ -14,6 +14,17 @@ const name = z
       ),
     'Control characters are not allowed',
   );
+const adminEmail = z
+  .string()
+  .trim()
+  .email()
+  .max(320)
+  .transform((v) => v.toLowerCase());
+/** A Super Admin's correction of an organization's admin account. */
+export const organizationAdminSchema = z
+  .object({ fullName: name, email: adminEmail })
+  .strict();
+export type OrganizationAdminInput = z.infer<typeof organizationAdminSchema>;
 export const organizationSlug = z
   .string()
   .trim()
@@ -25,12 +36,7 @@ export const createOrganizationSchema = z
     name,
     slug: organizationSlug,
     adminName: name,
-    adminEmail: z
-      .string()
-      .trim()
-      .email()
-      .max(320)
-      .transform((v) => v.toLowerCase()),
+    adminEmail,
   })
   .strict();
 export const inviteStaffSchema = z

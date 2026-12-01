@@ -67,7 +67,12 @@ function useAction() {
   return {
     message,
     busy,
-    run: async (path: string, method: string, body?: unknown) => {
+    run: async (
+      path: string,
+      method: string,
+      body?: unknown,
+      success = 'Saved successfully.',
+    ) => {
       setBusy(true);
       setMessage('');
       try {
@@ -80,7 +85,7 @@ function useAction() {
             ? 'Saved, but invitation email failed. Check SMTP and resend.'
             : result?.ok === false
               ? 'Connection failed. Check credentials and provider configuration.'
-              : 'Saved successfully.',
+              : success,
         );
         await cache.invalidateQueries({ queryKey: ['platform'] });
         return true;
@@ -555,6 +560,110 @@ function OrganizationDetail() {
     </Data>
   );
 }
+/**
+ * The organization's admin account: correct a wrong name or email, or send a
+ * password reset link. A new email or a reset signs the admin out, stops
+ * their password and emails a one-time set-password link.
+ */
+function OrganizationAdmin({
+  value,
+  action,
+  path,
+}: {
+  value: Row;
+  action: ReturnType<typeof useAction>;
+  path: string;
+}) {
+  const email = String(value.admin_email ?? '');
+  const name = String(value.admin_name ?? '');
+  const [draft, setDraft] = useState({ fullName: name, email });
+  const suspended = value.status === 'suspended';
+  const disabled = action.busy || suspended || !value.admin_user_id;
+  const emailChanged = draft.email.trim().toLowerCase() !== email.toLowerCase();
+  const changed = emailChanged || draft.fullName.trim() !== name;
+  return (
+    <section
+      className="organization-admin"
+      aria-labelledby="organization-admin"
+    >
+      <h2 id="organization-admin">Organization admin</h2>
+      <p>
+        The HR Admin this organization was created with. Correct a wrong name or
+        email here, or send them a link to set a new password.
+        {suspended && ' Reactivate the organization first.'}
+      </p>
+      <PlatformForm
+        className="platform-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (
+            emailChanged &&
+            !window.confirm(
+              `Change the admin's email to ${draft.email.trim()}? They are signed out, their current password stops working, and a link to set a new password is emailed to the new address.`,
+            )
+          )
+            return;
+          await action.run(
+            path + '/admin',
+            'PATCH',
+            { fullName: draft.fullName.trim(), email: draft.email.trim() },
+            emailChanged
+              ? 'Saved. A link to set a password was emailed to the new address.'
+              : 'Saved.',
+          );
+        }}
+      >
+        <div className="platform-fields">
+          <label className="form-field">
+            Admin name
+            <input
+              required
+              maxLength={200}
+              value={draft.fullName}
+              onChange={(e) => setDraft({ ...draft, fullName: e.target.value })}
+            />
+          </label>
+          <label className="form-field">
+            Admin email
+            <input
+              required
+              type="email"
+              maxLength={320}
+              value={draft.email}
+              onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+            />
+          </label>
+        </div>
+        {emailChanged && (
+          <p role="note">
+            A new email signs the admin out and replaces their password: only
+            the new address can set one.
+          </p>
+        )}
+        <button disabled={disabled || !changed}>Save admin details</button>
+      </PlatformForm>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          if (
+            window.confirm(
+              `Send a password reset link to ${email}? The admin is signed out and their current password stops working until they set a new one.`,
+            )
+          )
+            void action.run(
+              path + '/admin/password-reset',
+              'POST',
+              undefined,
+              `Password reset link sent to ${email}.`,
+            );
+        }}
+      >
+        Send password reset link
+      </button>
+    </section>
+  );
+}
 function DetailContent({ value }: { value: Row }) {
   const navigate = useNavigate();
   const action = useAction(),
@@ -604,6 +713,7 @@ function DetailContent({ value }: { value: Row }) {
       >
         Resend initial admin invitation
       </button>
+      <OrganizationAdmin value={value} action={action} path={path} />
       <h2>Organization status</h2>
       <form
         onSubmit={(e) => {

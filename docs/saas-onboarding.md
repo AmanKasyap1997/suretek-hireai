@@ -35,6 +35,15 @@ INVITATION_TTL_SECONDS=86400
 
 Super Admin creates an organization (name and unique sign-in key) plus its initial admin (name/email). A single database transaction creates the tenant, inactive HR_ADMIN, hashed invitation and creation audit records. Only after commit is the invite sent. The organization admin follows the email link, sets and confirms a password, then signs in. The organization key is prefilled from the invitation.
 
+**Correcting the organization admin.** On the organization page, **Organization admin** lets a Super Admin fix the admin's name or email, or send a password reset link, unless the organization is suspended:
+
+- A name-only change takes effect at once and does not affect access.
+- A new email, or a reset, ends the admin's access immediately: they are signed out, their password stops working, and every earlier link stops working. A new one-time set-password link (the invitation link) is emailed to the current address, so only that address can set a password and sign in again.
+- An email already used by another account in that organization is refused.
+- Both actions are audited (`organization.admin_updated`, `organization.admin_access_reset`) and rate-limited.
+
+HireAI has no self-service "forgot password" yet.
+
 Organization Admin opens **Team & invitations** to invite Recruiters, Hiring Managers, Interviewers, Candidates, Employees, Reporting Managers, Payroll/Finance staff or IT/Asset admins. This does not grant record assignments: hiring managers/interviewers still require existing job/panel assignments before accessing records. Organization admins cannot provision platform accounts or other organization administrators. Pending invitations can be resent or cancelled. Accepted staff can be deactivated/reactivated. A cancelled, never-accepted invitation requires an explicit new invitation; an accepted/deactivated account cannot be silently reactivated through resend.
 
 Invitation links use `/console/accept-invitation#organization=KEY&token=SECRET`. The fragment is removed from browser history immediately after it is read into memory. The client submits the token and password in a POST body; it never stores them in localStorage/sessionStorage or sends a role/user ID chosen by the recipient. Tokens have 256 bits of randomness; only SHA-256 hashes are stored. Acceptance checks tenant, pending account, expiry, cancellation and prior use while locking the account/invitation. Acceptance activates the fixed role and records an audit event. Concurrent acceptance succeeds only once. Resend rotates the token and invalidates every previous pending link. Origin checks, rate limits and no-secret logging apply.

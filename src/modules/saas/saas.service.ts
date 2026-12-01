@@ -22,6 +22,7 @@ import {
   InviteStaffInput,
   ListInput,
   ORGANIZATION_STAFF_ROLES,
+  OrganizationAdminInput,
 } from './saas.schemas';
 const digest = (token: string) =>
   createHash('sha256').update(token).digest('hex');
@@ -239,6 +240,150 @@ export class SaasService {
       [actor.tenantId, organizationId, deliveryStatus, invite.id],
     );
     return { deliveryStatus };
+  }
+  /**
+   * Corrects the organization admin's name or email. A new email also resets
+   * their access (see resetOrganizationAdmin), so only the new address can
+   * get in.
+   */
+  updateOrganizationAdmin(
+    actor: Actor,
+    organizationId: string,
+    input: OrganizationAdminInput,
+  ) {
+    return this.adminAccess(actor, organizationId, input);
+  }
+  /**
+   * Resets the organization admin's access: their password stops working and
+   * current sign-ins end at once (sessions need an active account), and a
+   * one-time set-password link is emailed to them.
+   */
+  resetOrganizationAdmin(actor: Actor, organizationId: string) {
+    return this.adminAccess(actor, organizationId, null);
+  }
+  private async adminAccess(
+    actor: Actor,
+    organizationId: string,
+    change: OrganizationAdminInput | null,
+  ) {
+    await this.platform(actor);
+    let done: {
+      row: { organization_id: string; name: string; slug: string };
+      invite: Awaited<ReturnType<SaasService['rotateInTransaction']>> | null;
+    };
+    try {
+      done = await this.db.transaction(async (tx) => {
+        const row = await tx.one<{
+          organization_id: string;
+          admin_user_id: string | null;
+          name: string;
+          slug: string;
+          status: string;
+        }>(
+          'SELECT organization_id,admin_user_id,name,slug,status FROM platform_organizations WHERE tenant_id=$1 AND organization_id=$2 AND deleted_at IS NULL FOR UPDATE',
+          [actor.tenantId, organizationId],
+        );
+        if (!row) throw new NotFoundException();
+        if (row.status === 'suspended')
+          throw new ConflictException(
+            'Reactivate the organization before changing its admin',
+          );
+        if (!row.admin_user_id)
+          throw new ConflictException('This organization has no admin account');
+        // The admin's own organization scope for their account, then back.
+        await tx.query("SELECT set_config('app.tenant_id',$1,true)", [
+          row.organization_id,
+        ]);
+        const user = await tx.one<{ email: string; full_name: string }>(
+          'SELECT email,full_name FROM users WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+          [row.organization_id, row.admin_user_id],
+        );
+        if (!user) throw new NotFoundException();
+        const emailChanged =
+          !!change && change.email !== user.email.toLowerCase();
+        const nameChanged = !!change && change.fullName !== user.full_name;
+        if (change && !emailChanged && !nameChanged)
+          throw new BadRequestException(
+            'Change the name or email first; to send a new password link, use the reset instead.',
+          );
+        if (change)
+          await tx.query(
+            'UPDATE users SET email=$3,full_name=$4 WHERE tenant_id=$1 AND id=$2',
+            [
+              row.organization_id,
+              row.admin_user_id,
+              change.email,
+              change.fullName,
+            ],
+          );
+        let invite: Awaited<
+          ReturnType<SaasService['rotateInTransaction']>
+        > | null = null;
+        if (!change || emailChanged) {
+          // The old password stops working; only the emailed link sets a new one.
+          await tx.query(
+            "UPDATE users SET active=false,invitation_pending=true,password_hash='!invitation-pending' WHERE tenant_id=$1 AND id=$2",
+            [row.organization_id, row.admin_user_id],
+          );
+          invite = await this.rotateInTransaction(
+            tx,
+            row.organization_id,
+            row.admin_user_id,
+            null,
+          );
+          await tx.query(
+            'UPDATE user_invitations SET invited_by=$3 WHERE tenant_id=$1 AND id=$2',
+            [row.organization_id, invite.id, actor.userId],
+          );
+        }
+        await tx.query("SELECT set_config('app.tenant_id',$1,true)", [
+          actor.tenantId,
+        ]);
+        if (change)
+          await tx.query(
+            'UPDATE platform_organizations SET admin_email=$3,admin_name=$4 WHERE tenant_id=$1 AND organization_id=$2',
+            [actor.tenantId, organizationId, change.email, change.fullName],
+          );
+        if (invite)
+          await tx.query(
+            'UPDATE platform_organizations SET last_invitation_id=$3,delivery_status=$4 WHERE tenant_id=$1 AND organization_id=$2',
+            [actor.tenantId, organizationId, invite.id, 'PENDING'],
+          );
+        await audit(
+          tx,
+          actor,
+          change
+            ? 'organization.admin_updated'
+            : 'organization.admin_access_reset',
+          'organization',
+          organizationId,
+          { emailChanged, nameChanged, accessReset: !!invite },
+        );
+        return { row, invite };
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505')
+        throw new ConflictException(
+          'Another account in this organization already uses this email',
+        );
+      throw error;
+    }
+    const { row, invite } = done;
+    if (!invite) return { accessReset: false, deliveryStatus: null };
+    const deliveryStatus = await this.deliver(row.organization_id, invite.id, {
+      to: invite.user.email,
+      fullName: invite.user.full_name,
+      organizationName: row.name,
+      organizationSlug: row.slug,
+      role: Role.HR_ADMIN,
+      token: invite.token,
+      expiresAt: invite.expiresAt,
+    });
+    await this.db.query(
+      'UPDATE platform_organizations SET delivery_status=$3 WHERE tenant_id=$1 AND organization_id=$2 AND last_invitation_id=$4',
+      [actor.tenantId, organizationId, deliveryStatus, invite.id],
+    );
+    return { accessReset: true, deliveryStatus };
   }
   async changeRoles(actor: Actor, id: string, roles: Role[]) {
     await this.organization(actor);

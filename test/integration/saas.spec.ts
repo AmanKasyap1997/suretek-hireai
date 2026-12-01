@@ -7,6 +7,7 @@ import { DbService } from '../../src/platform/database/db.service';
 import { runWithTenant } from '../../src/platform/database/tenant-context';
 import { SaasService } from '../../src/modules/saas';
 import { useApiFixture, api } from '../helpers/api-fixtures';
+import { getStorageToken, ThrottlerStorageService } from '@nestjs/throttler';
 
 describe('SaaS platform provisioning and organization invitations', () => {
   const f = useApiFixture();
@@ -336,6 +337,161 @@ describe('SaaS platform provisioning and organization invitations', () => {
       .auth(f.tokenB, { type: 'bearer' })
       .expect(409);
     await accept(newest).then((r) => expect(r.status).toBe(400));
+  });
+  describe('correcting an organization admin', () => {
+    // Each case signs in several times; the real per-minute limits stay on.
+    beforeEach(() => {
+      f.app!.get<ThrottlerStorageService>(
+        getStorageToken(),
+      ).onApplicationShutdown();
+    });
+    const superAdmin = (
+      method: 'patch' | 'post' | 'get',
+      path: string,
+      as = platformToken,
+    ) => {
+      const http = client();
+      return http[method](`${api}/super-admin/organizations${path}`).auth(as, {
+        type: 'bearer',
+      });
+    };
+    const login = (tenantId: string, email: string, pass = password) =>
+      client()
+        .post(`${api}/auth/login`)
+        .send({ tenantId, email, password: pass });
+    async function activeAdmin() {
+      const org = await provision();
+      await accept(emails.at(-1)!).then((r) => expect(r.status).toBe(200));
+      const admin = (
+        await f.pool.query<{ id: string }>(
+          'SELECT id FROM users WHERE tenant_id=$1',
+          [org.id],
+        )
+      ).rows[0];
+      const session = await token(admin.id, org.id);
+      await f.authorized('get', '/auth/me', session).expect(200);
+      return { org, admin, session };
+    }
+
+    it('moves an accepted account to a corrected email: old password and sessions stop, only the new address can set one', async () => {
+      const { org, session } = await activeAdmin();
+      const sent = emails.length;
+      const r = await superAdmin('patch', `/${org.id}/admin`)
+        .send({ fullName: 'Correct Admin', email: 'Right@Organization.test' })
+        .expect(200);
+      expect(r.body).toEqual({ accessReset: true, deliveryStatus: 'SENT' });
+      // Signed-in sessions end at once; the old password works for neither email.
+      await f.authorized('get', '/auth/me', session).expect(401);
+      await login(org.id, 'admin@organization.test').expect(401);
+      await login(org.id, 'right@organization.test').expect(401);
+      expect(emails).toHaveLength(sent + 1);
+      const link = emails.at(-1)!;
+      expect(link).toMatchObject({
+        to: 'right@organization.test',
+        fullName: 'Correct Admin',
+        role: Role.HR_ADMIN,
+      });
+      const newPassword = 'Corrected-password-2026!';
+      await accept(link, { password: newPassword }).then((x) =>
+        expect(x.status).toBe(200),
+      );
+      await login(org.id, 'right@organization.test', newPassword).expect(200);
+      const detail = await superAdmin('get', `/${org.id}`).expect(200);
+      expect(detail.body).toMatchObject({
+        admin_email: 'right@organization.test',
+        admin_name: 'Correct Admin',
+        delivery_status: 'SENT',
+      });
+      const audit = await f.pool.query(
+        "SELECT metadata FROM audit_events WHERE tenant_id=$1 AND action='organization.admin_updated'",
+        [f.tenantA],
+      );
+      expect(audit.rows.at(-1).metadata).toMatchObject({
+        emailChanged: true,
+        accessReset: true,
+      });
+    });
+
+    it('renames without touching access, and refuses no-op changes', async () => {
+      const { org, session } = await activeAdmin();
+      const sent = emails.length;
+      await superAdmin('patch', `/${org.id}/admin`)
+        .send({ fullName: 'Renamed Admin', email: 'admin@organization.test' })
+        .expect(200)
+        .expect({ accessReset: false, deliveryStatus: null });
+      await f.authorized('get', '/auth/me', session).expect(200);
+      await login(org.id, 'admin@organization.test').expect(200);
+      expect(emails).toHaveLength(sent);
+      await superAdmin('patch', `/${org.id}/admin`)
+        .send({ fullName: 'Renamed Admin', email: 'ADMIN@organization.test' })
+        .expect(400);
+    });
+
+    it('resets access with a set-password link to the same email', async () => {
+      const { org, session } = await activeAdmin();
+      await superAdmin('post', `/${org.id}/admin/password-reset`)
+        .expect(201)
+        .expect({ accessReset: true, deliveryStatus: 'SENT' });
+      await f.authorized('get', '/auth/me', session).expect(401);
+      await login(org.id, 'admin@organization.test').expect(401);
+      const link = emails.at(-1)!;
+      expect(link.to).toBe('admin@organization.test');
+      await accept(link, { password: 'Reset-password-2026!!' }).then((x) =>
+        expect(x.status).toBe(200),
+      );
+      await login(
+        org.id,
+        'admin@organization.test',
+        'Reset-password-2026!!',
+      ).expect(200);
+      // The link works once.
+      await accept(link).then((x) => expect(x.status).toBe(400));
+    });
+
+    it('re-addresses a pending invitation: the old link stops working', async () => {
+      const org = await provision();
+      const first = emails.at(-1)!;
+      await superAdmin('patch', `/${org.id}/admin`)
+        .send({
+          fullName: 'Organization admin',
+          email: 'fixed@organization.test',
+        })
+        .expect(200);
+      await accept(first).then((r) => expect(r.status).toBe(400));
+      const second = emails.at(-1)!;
+      expect(second.to).toBe('fixed@organization.test');
+      await accept(second).then((r) => expect(r.status).toBe(200));
+      await login(org.id, 'fixed@organization.test').expect(200);
+    });
+
+    it('refuses another account’s email, suspended organizations and non-platform users', async () => {
+      const { org } = await activeAdmin();
+      const colleague = await f.user(org.id, Role.RECRUITER);
+      await superAdmin('patch', `/${org.id}/admin`)
+        .send({ fullName: 'Organization admin', email: colleague.email })
+        .expect(409);
+      // Nothing changed: the admin still signs in as before.
+      await login(org.id, 'admin@organization.test').expect(200);
+      await superAdmin(
+        'post',
+        `/${org.id}/admin/password-reset`,
+        f.tokenB,
+      ).expect(403);
+      await superAdmin('patch', `/${org.id}/admin`, f.tokenB)
+        .send({ fullName: 'X Y', email: 'x@organization.test' })
+        .expect(403);
+      await superAdmin('patch', `/${org.id}/admin`)
+        .send({ fullName: 'X Y', email: 'not-an-email' })
+        .expect(400);
+      await f.pool.query(
+        "UPDATE platform_organizations SET status='suspended' WHERE organization_id=$1",
+        [org.id],
+      );
+      await superAdmin('post', `/${org.id}/admin/password-reset`).expect(409);
+      await superAdmin('post', `/${randomUUID()}/admin/password-reset`).expect(
+        404,
+      );
+    });
   });
   it('keeps invitation and control-plane tables under forced RLS', async () => {
     const db = f.app!.get(DbService);

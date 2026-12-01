@@ -16,7 +16,10 @@ import { Actor, CurrentUser, Role } from '../../shared/actor';
 import { Roles } from '../../shared/roles.decorator';
 import { parse, BodySchema } from '../../platform/http/validation';
 import { SaasService } from '../saas/saas.service';
-import { createOrganizationSchema } from '../saas/saas.schemas';
+import {
+  createOrganizationSchema,
+  organizationAdminSchema,
+} from '../saas/saas.schemas';
 import { SuperAdminService, csvCell } from './super-admin.service';
 import {
   adminSchema,
@@ -94,6 +97,27 @@ export class SuperAdminController {
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   resend(@CurrentUser() a: Actor, @Param('id', ParseUUIDPipe) id: string) {
     return this.saas.resendOrganizationAdmin(a, id);
+  }
+  /** Corrects the organization admin's name or email (a new email resets access). */
+  @Patch('organizations/:id/admin')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @BodySchema(organizationAdminSchema)
+  updateAdmin(
+    @CurrentUser() a: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() b: unknown,
+  ) {
+    return this.saas.updateOrganizationAdmin(
+      a,
+      id,
+      parse(organizationAdminSchema, b),
+    );
+  }
+  /** Ends the admin's access and emails them a set-password link. */
+  @Post('organizations/:id/admin/password-reset')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  resetAdmin(@CurrentUser() a: Actor, @Param('id', ParseUUIDPipe) id: string) {
+    return this.saas.resetOrganizationAdmin(a, id);
   }
   @Get('reports') reports(@CurrentUser() a: Actor) {
     return this.service.reports(a);
