@@ -124,7 +124,7 @@ export class SuperAdminService {
     const admins = await this.db.transaction(async (tx) => {
       await tx.query("SELECT set_config('app.tenant_id',$1,true)", [id]);
       const rows = await tx.query(
-        "SELECT id,full_name,email,status,last_login_at FROM users WHERE tenant_id=$1 AND role='HR_ADMIN' ORDER BY full_name",
+        "SELECT id,full_name,email,status,last_login_at FROM users WHERE tenant_id=$1 AND role='HR_ADMIN' ORDER BY created_at,id",
         [id],
       );
       await tx.query("SELECT set_config('app.tenant_id',$1,true)", [

@@ -492,6 +492,161 @@ describe('SaaS platform provisioning and organization invitations', () => {
         404,
       );
     });
+
+    describe('more than one HR Admin', () => {
+      async function addAdmin(orgId: string, email: string, pass = password) {
+        const r = await superAdmin('post', `/${orgId}/admins`)
+          .send({ fullName: 'Second Admin', email })
+          .expect(201);
+        expect(r.body.deliveryStatus).toBe('SENT');
+        const link = emails.at(-1)!;
+        expect(link).toMatchObject({ to: email, role: Role.HR_ADMIN });
+        await accept(link, { password: pass }).then((x) =>
+          expect(x.status).toBe(200),
+        );
+        return r.body.id as string;
+      }
+      const statusOf = async (orgId: string) =>
+        Object.fromEntries(
+          (await superAdmin('get', `/${orgId}`).expect(200)).body.admins.map(
+            (a: { email: string; status: string }) => [a.email, a.status],
+          ),
+        );
+
+      it('invites another HR Admin who then signs in with full admin rights', async () => {
+        const { org } = await activeAdmin();
+        const second = await addAdmin(org.id, 'second@organization.test');
+        await login(org.id, 'second@organization.test').expect(200);
+        const session = await token(second, org.id);
+        await f.authorized('get', '/saas/users', session).expect(200);
+        expect(await statusOf(org.id)).toEqual({
+          'admin@organization.test': 'active',
+          'second@organization.test': 'active',
+        });
+        // The first admin stays the organization's listed contact.
+        const detail = await superAdmin('get', `/${org.id}`).expect(200);
+        expect(detail.body.admin_email).toBe('admin@organization.test');
+      });
+
+      it('corrects, resets, deactivates and reactivates one admin without touching the other', async () => {
+        const { org, session: first } = await activeAdmin();
+        const second = await addAdmin(org.id, 'second@organization.test');
+        await superAdmin('patch', `/${org.id}/admins/${second}`)
+          .send({ fullName: 'Second Admin', email: 'two@organization.test' })
+          .expect(200)
+          .expect({ accessReset: true, deliveryStatus: 'SENT' });
+        expect(emails.at(-1)!.to).toBe('two@organization.test');
+        await login(org.id, 'second@organization.test').expect(401);
+        await accept(emails.at(-1)!).then((x) => expect(x.status).toBe(200));
+        await login(org.id, 'two@organization.test').expect(200);
+        // The other admin and the organization's listed contact are untouched.
+        await f.authorized('get', '/auth/me', first).expect(200);
+        expect(
+          (await superAdmin('get', `/${org.id}`).expect(200)).body.admin_email,
+        ).toBe('admin@organization.test');
+
+        await superAdmin('post', `/${org.id}/admins/${second}/password-reset`)
+          .expect(201)
+          .expect({ accessReset: true, deliveryStatus: 'SENT' });
+        await login(org.id, 'two@organization.test').expect(401);
+        await accept(emails.at(-1)!).then((x) => expect(x.status).toBe(200));
+
+        const secondSession = await token(second, org.id);
+        await superAdmin('post', `/${org.id}/admins/${second}/status`)
+          .send({ active: false })
+          .expect(201)
+          .expect({ id: second, active: false });
+        await f.authorized('get', '/auth/me', secondSession).expect(401);
+        await login(org.id, 'two@organization.test').expect(401);
+        await superAdmin('post', `/${org.id}/admins/${second}/status`)
+          .send({ active: true })
+          .expect(201);
+        await login(org.id, 'two@organization.test').expect(200);
+        await f.authorized('get', '/auth/me', first).expect(200);
+      });
+
+      it('always keeps one active HR Admin', async () => {
+        const { org, admin } = await activeAdmin();
+        await superAdmin('post', `/${org.id}/admins/${admin.id}/status`)
+          .send({ active: false })
+          .expect(409);
+        const second = await addAdmin(org.id, 'second@organization.test');
+        await superAdmin('post', `/${org.id}/admins/${admin.id}/status`)
+          .send({ active: false })
+          .expect(201);
+        await superAdmin('post', `/${org.id}/admins/${second}/status`)
+          .send({ active: false })
+          .expect(409);
+        await login(org.id, 'second@organization.test').expect(200);
+      });
+
+      it('resends or cancels a pending admin invitation', async () => {
+        const { org } = await activeAdmin();
+        const r = await superAdmin('post', `/${org.id}/admins`)
+          .send({
+            fullName: 'Pending Admin',
+            email: 'pending@organization.test',
+          })
+          .expect(201);
+        const first = emails.at(-1)!;
+        await superAdmin('post', `/${org.id}/admins/${r.body.id}/invitation`)
+          .expect(201)
+          .expect({ deliveryStatus: 'SENT' });
+        await accept(first).then((x) => expect(x.status).toBe(400));
+        const second = emails.at(-1)!;
+        // Cancelled: the latest link stops working too.
+        await superAdmin('post', `/${org.id}/admins/${r.body.id}/status`)
+          .send({ active: false })
+          .expect(201);
+        await accept(second).then((x) => expect(x.status).toBe(400));
+        expect((await statusOf(org.id))['pending@organization.test']).toBe(
+          'disabled',
+        );
+        // Without a password it can't simply be switched back on.
+        await superAdmin('post', `/${org.id}/admins/${r.body.id}/status`)
+          .send({ active: true })
+          .expect(409);
+        await superAdmin(
+          'post',
+          `/${org.id}/admins/${r.body.id}/invitation`,
+        ).expect(201);
+        await accept(emails.at(-1)!).then((x) => expect(x.status).toBe(200));
+        await login(org.id, 'pending@organization.test').expect(200);
+      });
+
+      it('keeps admin rights under platform control', async () => {
+        const { org, session } = await activeAdmin();
+        const second = await addAdmin(org.id, 'second@organization.test');
+        // An organization's own HR Admin can't manage another HR Admin.
+        await f
+          .authorized('patch', `/auth/users/${second}/status`, session)
+          .send({ active: false })
+          .expect(403);
+        await superAdmin('post', `/${org.id}/admins`, session)
+          .send({ fullName: 'Sneaky', email: 'sneaky@organization.test' })
+          .expect(403);
+        await superAdmin('post', `/${org.id}/admins`, f.tokenB)
+          .send({ fullName: 'Sneaky', email: 'sneaky@organization.test' })
+          .expect(403);
+        // Only HR Admins are managed here; other staff and unknown ids aren't.
+        const recruiter = await f.user(org.id, Role.RECRUITER);
+        for (const path of [
+          `/${org.id}/admins/${recruiter.id}/password-reset`,
+          `/${org.id}/admins/${randomUUID()}/password-reset`,
+        ])
+          await superAdmin('post', path).expect(404);
+        await superAdmin('post', `/${org.id}/admins`)
+          .send({ fullName: 'Duplicate', email: recruiter.email })
+          .expect(409);
+        await f.pool.query(
+          "UPDATE platform_organizations SET status='suspended' WHERE organization_id=$1",
+          [org.id],
+        );
+        await superAdmin('post', `/${org.id}/admins`)
+          .send({ fullName: 'Later', email: 'later@organization.test' })
+          .expect(409);
+      });
+    });
   });
   it('keeps invitation and control-plane tables under forced RLS', async () => {
     const db = f.app!.get(DbService);

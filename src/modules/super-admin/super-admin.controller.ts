@@ -119,6 +119,74 @@ export class SuperAdminController {
   resetAdmin(@CurrentUser() a: Actor, @Param('id', ParseUUIDPipe) id: string) {
     return this.saas.resetOrganizationAdmin(a, id);
   }
+  /** Invites another HR Admin to the organization. */
+  @Post('organizations/:id/admins')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @BodySchema(organizationAdminSchema)
+  inviteAdmin(
+    @CurrentUser() a: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() b: unknown,
+  ) {
+    return this.saas.inviteOrganizationAdmin(
+      a,
+      id,
+      parse(organizationAdminSchema, b),
+    );
+  }
+  /** Corrects one HR Admin's name or email (a new email resets access). */
+  @Patch('organizations/:id/admins/:userId')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @BodySchema(organizationAdminSchema)
+  updateOneAdmin(
+    @CurrentUser() a: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() b: unknown,
+  ) {
+    return this.saas.updateOrganizationAdmin(
+      a,
+      id,
+      parse(organizationAdminSchema, b),
+      userId,
+    );
+  }
+  /** Ends one HR Admin's access and emails them a set-password link. */
+  @Post('organizations/:id/admins/:userId/password-reset')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  resetOneAdmin(
+    @CurrentUser() a: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+  ) {
+    return this.saas.resetOrganizationAdmin(a, id, userId);
+  }
+  /** A new invitation link for an HR Admin who hasn't accepted yet. */
+  @Post('organizations/:id/admins/:userId/invitation')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  resendAdminInvitation(
+    @CurrentUser() a: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+  ) {
+    return this.saas.resendOrganizationAdminInvitation(a, id, userId);
+  }
+  /** Deactivates or reactivates an HR Admin (one always stays active). */
+  @Post('organizations/:id/admins/:userId/status')
+  @BodySchema(adminStatusSchema)
+  organizationAdminStatus(
+    @CurrentUser() a: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() b: unknown,
+  ) {
+    return this.saas.setOrganizationAdminActive(
+      a,
+      id,
+      userId,
+      parse(adminStatusSchema, b).active,
+    );
+  }
   @Get('reports') reports(@CurrentUser() a: Actor) {
     return this.service.reports(a);
   }

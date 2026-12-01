@@ -1246,6 +1246,46 @@ exports[`HTTP route and access contract preserves every registered HTTP method, 
   },
   {
     "method": "POST",
+    "path": "/api/v1/super-admin/organizations/:id/admins",
+    "public": false,
+    "roles": [
+      "SUPER_ADMIN",
+    ],
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/super-admin/organizations/:id/admins/:userId",
+    "public": false,
+    "roles": [
+      "SUPER_ADMIN",
+    ],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/super-admin/organizations/:id/admins/:userId/invitation",
+    "public": false,
+    "roles": [
+      "SUPER_ADMIN",
+    ],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/super-admin/organizations/:id/admins/:userId/password-reset",
+    "public": false,
+    "roles": [
+      "SUPER_ADMIN",
+    ],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/super-admin/organizations/:id/admins/:userId/status",
+    "public": false,
+    "roles": [
+      "SUPER_ADMIN",
+    ],
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/super-admin/organizations/:id/invitation",
     "public": false,
     "roles": [

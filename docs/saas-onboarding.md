@@ -35,12 +35,17 @@ INVITATION_TTL_SECONDS=86400
 
 Super Admin creates an organization (name and unique sign-in key) plus its initial admin (name/email). A single database transaction creates the tenant, inactive HR_ADMIN, hashed invitation and creation audit records. Only after commit is the invite sent. The organization admin follows the email link, sets and confirms a password, then signs in. The organization key is prefilled from the invitation.
 
-**Correcting the organization admin.** On the organization page, **Organization admin** lets a Super Admin fix the admin's name or email, or send a password reset link, unless the organization is suspended:
+**HR administrators.** An organization can have several HR Admins. Only a Super Admin manages them, on the organization page under **HR administrators**; organization staff can never grant or change admin rights. Each HR Admin can be:
 
-- A name-only change takes effect at once and does not affect access.
-- A new email, or a reset, ends the admin's access immediately: they are signed out, their password stops working, and every earlier link stops working. A new one-time set-password link (the invitation link) is emailed to the current address, so only that address can set a password and sign in again.
-- An email already used by another account in that organization is refused.
-- Both actions are audited (`organization.admin_updated`, `organization.admin_access_reset`) and rate-limited.
+- **invited:** an invitation email, accepted like the first admin's;
+- **edited:** a name-only change takes effect at once and doesn't affect access;
+- **sent a password reset link.**
+
+A new email, or a reset, ends that admin's access immediately: they are signed out, their password stops working, and every earlier link stops working. A new one-time set-password link is emailed to the current address, so only that address can set a password and sign in again.
+
+Pending invitations can be **resent** or **cancelled**. An admin who has set a password can be **deactivated** (signed out at once) and **reactivated**. The organization always keeps at least one active HR Admin. An email already used by another account in that organization is refused. Nothing can be changed while the organization is suspended.
+
+The first admin stays the organization's listed contact. Correcting their name or email updates that contact. All of these actions are audited (`organization.admin_invited`, `organization.admin_updated`, `organization.admin_access_reset`, `organization.admin_invitation_resent`, `organization.admin_status_changed`) and rate-limited.
 
 HireAI has no self-service "forgot password" yet.
 
