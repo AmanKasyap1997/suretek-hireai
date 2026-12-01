@@ -8,18 +8,24 @@ import { DbService } from '../src/platform/database/db.service';
 import { runWithTenant } from '../src/platform/database/tenant-context';
 import { Actor, Role } from '../src/shared/actor';
 import { ADMIN_ROLES } from '../src/shared/role-groups';
+import { forEveryOrganization } from './maintenance-organizations';
 import { DocumentsScanService } from '../src/modules/talent-acquisition';
 async function main() {
   const { values } = parseArgs({
     options: {
       'tenant-id': { type: 'string' },
       'actor-id': { type: 'string' },
+      // Every organization, each as its own earliest active administrator.
+      'all-organizations': { type: 'boolean', default: false },
       limit: { type: 'string', default: '100' },
     },
     strict: true,
   });
-  const tenantId = z.string().uuid().parse(values['tenant-id']),
-    userId = z.string().uuid().parse(values['actor-id']);
+  const all = values['all-organizations'];
+  if (all && (values['tenant-id'] || values['actor-id']))
+    throw new Error('Use either --all-organizations or --tenant-id/--actor-id');
+  const tenantId = all ? '' : z.string().uuid().parse(values['tenant-id']),
+    userId = all ? '' : z.string().uuid().parse(values['actor-id']);
   const limit = z.coerce.number().int().min(1).max(1000).parse(values.limit);
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: false,
@@ -32,6 +38,14 @@ async function main() {
       throw new Error(
         'Document scan requires the hireai_app runtime connection',
       );
+    if (all) {
+      const summary = await forEveryOrganization(app, (actor) =>
+        app.get(DocumentsScanService).sweep(actor, limit),
+      );
+      console.log(JSON.stringify(summary));
+      if (summary.failedOrganizations.length) process.exitCode = 1;
+      return;
+    }
     await runWithTenant(tenantId, async () => {
       const user = await app
         .get(DbService)

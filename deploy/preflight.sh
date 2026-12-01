@@ -11,7 +11,7 @@ pm2_mode && docker_only=()
 # Backups need an encryption key and an offsite copy, unless explicitly turned off.
 backup_settings=(BACKUP_AGE_RECIPIENT BACKUP_RSYNC_DEST)
 backups_disabled && backup_settings=()
-required=(DOMAIN "${docker_only[@]}" JWT_SECRET POSTGRES_ADMIN_PASSWORD HIREAI_OWNER_PASSWORD HIREAI_APP_PASSWORD MALWARE_SCANNER CAPTCHA_PROVIDER TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY EMAIL_ADAPTER SMTP_HOST SMTP_USER SMTP_PASSWORD SMTP_FROM PUBLIC_WEB_BASE_URL CORS_ORIGINS "${backup_settings[@]}" TENANT_ID MAINTENANCE_ACTOR_ID)
+required=(DOMAIN "${docker_only[@]}" JWT_SECRET POSTGRES_ADMIN_PASSWORD HIREAI_OWNER_PASSWORD HIREAI_APP_PASSWORD MALWARE_SCANNER CAPTCHA_PROVIDER TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY EMAIL_ADAPTER SMTP_HOST SMTP_USER SMTP_PASSWORD SMTP_FROM PUBLIC_WEB_BASE_URL CORS_ORIGINS "${backup_settings[@]}")
 for key in "${required[@]}"; do [[ -n ${!key:-} ]] || fail "missing $key"; done
 for key in POSTGRES_ADMIN_PASSWORD HIREAI_OWNER_PASSWORD HIREAI_APP_PASSWORD JWT_SECRET; do
   value=${!key}
@@ -33,7 +33,6 @@ if ! backups_disabled; then
   [[ $BACKUP_RSYNC_DEST =~ ^[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+:/[A-Za-z0-9_./-]+/$ ]] || fail 'BACKUP_RSYNC_DEST must be user@host:/dedicated/path/'
   [[ ${BACKUP_RETENTION_DAYS:-14} =~ ^[1-9][0-9]*$ ]] || fail 'positive backup retention required'
 fi
-for key in TENANT_ID MAINTENANCE_ACTOR_ID; do [[ ${!key} =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || fail "invalid $key"; done
 [[ ${RESUME_STORAGE:-local} == local ]] || fail 'automated pilot backups require local storage; implement S3 versioned backup before switching'
 [[ ${RESUME_STORAGE_ALLOW_LOCAL_IN_PRODUCTION:-} == true ]] || fail 'persistent local storage acknowledgement required'
 case ${CADDYFILE:-Caddyfile} in

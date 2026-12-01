@@ -56,7 +56,7 @@ Run everything as the user that owns `/srv/hireai`, except the `sudo` lines.
    BOOTSTRAP_ADMIN_PASSWORD='…' node dist/scripts/bootstrap-platform.js
    ```
 
-   Then create organizations in the console. Set `TENANT_ID` and `MAINTENANCE_ACTOR_ID` to a business organization and its HR Admin, and run `./deploy/preflight.sh`.
+   Then create organizations in the console. The scan and retention jobs cover every organization automatically (each as its earliest active HR Admin), so nothing more is needed on the server when organizations are added.
 
 8. **Apache site:**
    - Start from [apache-hireai.conf.example](apache-hireai.conf.example): replace the domain, and keep your Certbot certificate lines.

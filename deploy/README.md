@@ -91,7 +91,7 @@ Retention defaults to 14 days. The newest archive must upload before pruning; th
 ## First deployment
 
 1. Publish a reviewed `vX.Y.Z` tag. The release workflow pushes API and Caddy companion images to GHCR with BuildKit OCI provenance and SBOM attestations, using only contents-read/packages-write permissions. Set package visibility or log Docker in with a read-packages-only credential on the server. Record the image digest and do not move release tags.
-2. Create directories, fill `.env`, choose a stable tenant UUID in `TENANT_ID` and temporarily reserve a UUID in `MAINTENANCE_ACTOR_ID` (replace after bootstrap). Run preflight. It validates configuration, not provider connectivity or disk ownership.
+2. Create directories and fill `.env`. Run preflight. It validates configuration, not provider connectivity or disk ownership.
 
    ```sh
    ./deploy/preflight.sh
@@ -113,7 +113,7 @@ Retention defaults to 14 days. The newest archive must upload before pruning; th
    dc run --rm --no-deps -e BOOTSTRAP_TENANT_ID -e BOOTSTRAP_TENANT_NAME -e BOOTSTRAP_TENANT_SLUG -e BOOTSTRAP_ADMIN_NAME -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD migrate node dist/scripts/bootstrap.js
    ```
 
-   Capture IDs privately; set `MAINTENANCE_ACTOR_ID` to the actual active admin, remove/unset the bootstrap password/file and rerun preflight. Retries must use the same tenant UUID.
+   Capture IDs privately, remove/unset the bootstrap password/file and rerun preflight. Retries must use the same tenant UUID.
 
 4. Run `dc up -d --wait --wait-timeout 360 api caddy`. Check HTTPS readiness, response `X-Request-ID`, `/docs` and `/docs-json` return 404, and no other service has host ports. Verify ClamAV PING plus an approved EICAR test following readiness operations. Test Turnstile, SMTP receipt and contact verification with controlled data.
 5. After bootstrap and successful backup, install timers:
@@ -178,4 +178,4 @@ The tagged Caddy companion now contains the `/console` React shell. The web buil
 
 Use a separate operator bootstrap.env for the dedicated platform account, with its own BOOTSTRAP_TENANT_ID and BOOTSTRAP_TENANT_SLUG=platform. Pass the same six bootstrap env variables as above, but invoke node dist/scripts/bootstrap-platform.js in the owner-only migrate service. It refuses to promote an organization containing staff/business data. Remove the temporary password/file after bootstrap. New customers and their initial admins are then created through /console Organizations, with SMTP invitations.
 
-The saved TENANT_ID/MAINTENANCE_ACTOR_ID used by existing retention/scanning jobs must identify a business organization and an active HR_ADMIN, never the platform owner. Those maintenance commands remain explicitly scoped per organization: configure a schedule/environment for each organization before production use. Backup/restore remain database-wide. No billing or customer-data impersonation features are included.
+The scan and retention jobs cover every organization automatically: each run processes each organization in its own tenant context, acting as that organization's earliest active HR Admin, and skips organizations without one (such as the platform account). Their output reports totals, skipped organizations and the IDs of any organization whose run failed. Backup/restore remain database-wide. No billing or customer-data impersonation features are included.

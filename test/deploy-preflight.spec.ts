@@ -72,8 +72,6 @@ describe('production deployment preflight', () => {
     'SMTP_PASSWORD',
     'BACKUP_AGE_RECIPIENT',
     'BACKUP_RSYNC_DEST',
-    'TENANT_ID',
-    'MAINTENANCE_ACTOR_ID',
   ])('refuses missing %s', (key) => {
     delete cfg[key];
     expect(run().status).not.toBe(0);
@@ -290,6 +288,11 @@ describe('production deployment preflight', () => {
       cfg.BACKUP_DISABLED_ACKNOWLEDGED = 'yes';
       expect(run().status).not.toBe(0);
     });
+  });
+  it('needs no organization for maintenance jobs (they cover every organization)', () => {
+    delete cfg.TENANT_ID;
+    delete cfg.MAINTENANCE_ACTOR_ID;
+    expect(run().status).toBe(0);
   });
   it('refuses a readable-by-others env file', () => {
     expect(run(0o644).status).not.toBe(0);

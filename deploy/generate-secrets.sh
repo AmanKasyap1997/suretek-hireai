@@ -33,8 +33,6 @@ BACKUP_AGE_RECIPIENT=
 BACKUP_RSYNC_DEST=
 BACKUP_RETENTION_DAYS=14
 HEALTHCHECK_PING_URL=
-TENANT_ID=
-MAINTENANCE_ACTOR_ID=
 CONFIG
   # INTEGRATION_ENCRYPTION_KEY encrypts connected integrations: keep a copy and
   # never change it, or every integration must be reconnected.
