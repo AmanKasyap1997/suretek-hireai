@@ -20,6 +20,7 @@ export type { CalendarInterview, CalendarResult } from './calendar';
 
 export { EmailPort, DevelopmentLogEmail, DisabledEmail } from './email';
 export type {
+  CodingTestEmail,
   ContactEmail,
   InvitationEmail,
   RepeatApplicationEmail,

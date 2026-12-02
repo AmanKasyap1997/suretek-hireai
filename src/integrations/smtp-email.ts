@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import {
+  CodingTestEmail,
   ContactEmail,
   EmailPort,
   InvitationEmail,
@@ -66,6 +67,31 @@ export class SmtpEmail extends EmailPort {
       `You're invited to ${message.organizationName} on Suretek HireAI`,
       `Hello ${message.fullName},\nYou have been invited to ${message.organizationName} as ${role}.\nSet your password: ${link.href}\nOrganization sign-in key: ${message.organizationSlug}\nExpires: ${message.expiresAt.toISOString()}\nThis link can only be used once. If you did not expect this invitation, ignore it.`,
       `<p>Hello ${escape(message.fullName)},</p><p>You have been invited to <strong>${escape(message.organizationName)}</strong> as ${escape(role)}.</p><p><a href="${escape(link.href)}">Accept invitation and set password</a></p><p>Organization sign-in key: <strong>${escape(message.organizationSlug)}</strong></p><p>Expires: ${escape(message.expiresAt.toISOString())}</p><p>This link can only be used once. If you did not expect this invitation, ignore it.</p>`,
+    );
+  }
+  async sendCodingTest(message: CodingTestEmail): Promise<boolean> {
+    const link = new URL('/console/coding', this.options.publicWebBaseUrl);
+    // The fragment keeps the secret out of access logs and Referer headers.
+    link.hash = new URLSearchParams({
+      organization: message.organizationSlug,
+      token: message.token,
+    }).toString();
+    const until = new Intl.DateTimeFormat('en-GB', {
+      dateStyle: 'long',
+      timeStyle: 'short',
+      timeZone: 'UTC',
+    }).format(message.expiresAt);
+    const rules = [
+      `You have ${message.minutes} minutes once you click Start; the timer cannot be paused.`,
+      'Use a laptop or desktop with a current Chrome or Edge browser. You will be asked to share your entire screen, and your screen is recorded while you work.',
+      `The recording is kept for ${message.recordingDays} days, then deleted.`,
+      'You can take the test once. Work on your own and keep this window in front.',
+    ];
+    return this.send(
+      message.to,
+      `Your coding test for ${message.jobTitle} at ${message.organizationName}`,
+      `Hello ${message.candidateName},\nAs we discussed on the phone, here is your coding test for ${message.jobTitle} at ${message.organizationName}.\nStart it here when you are ready: ${link.href}\n${rules.join('\n')}\nThe link works until ${until} UTC. If you were not expecting this, ignore this email.`,
+      `<p>Hello ${escape(message.candidateName)},</p><p>As we discussed on the phone, here is your coding test for <strong>${escape(message.jobTitle)}</strong> at ${escape(message.organizationName)}.</p><p><a href="${escape(link.href)}">Start the coding test</a> when you are ready.</p><ul>${rules.map((r) => `<li>${escape(r)}</li>`).join('')}</ul><p>The link works until ${escape(until)} UTC. If you were not expecting this, ignore this email.</p>`,
     );
   }
   async sendRepeatApplication(

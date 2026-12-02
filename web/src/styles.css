@@ -7111,3 +7111,330 @@ svg.svg-inline--fa {
   margin-top: 0.35rem;
   color: #7a4a0c;
 }
+
+/* Interview rounds (Integrations -> AI calling; an application's calls) */
+.interview-rounds h4 {
+  margin: 0 0 0.4rem;
+}
+.hr-questions ol {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.4rem 0;
+  padding-left: 1.2rem;
+}
+.hr-questions li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 0.4rem;
+  align-items: start;
+}
+.hr-questions li > input,
+.hr-questions li > textarea {
+  grid-column: 1 / -1;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  width: 100%;
+}
+.round-progress {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+.round-progress li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+  align-items: center;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+.round-progress li[data-status='PASSED'] .round-status {
+  color: var(--success, #1f7a3e);
+}
+.round-progress li[data-status='BELOW_PASS_MARK'] .round-status {
+  color: var(--danger, #a32424);
+}
+.round-progress .round-status {
+  flex: 1 1 12rem;
+}
+.round-progress button small {
+  display: block;
+  font-size: 0.7rem;
+  opacity: 0.8;
+}
+
+/* Round 3: the coding test, for candidates and recruiters. */
+.coding-page {
+  min-height: 100dvh;
+  background: var(--canvas);
+}
+.coding-page .login-header {
+  background: var(--surface);
+}
+.coding-intro {
+  width: min(640px, calc(100% - 2rem));
+}
+.coding-intro ul {
+  display: grid;
+  gap: 0.6rem;
+  padding-left: 1.2rem;
+}
+.coding-workspace {
+  width: min(1280px, calc(100% - 2rem));
+  margin: 1rem auto 2rem;
+}
+.coding-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.coding-bar h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.coding-timer {
+  margin: 0;
+  padding: 0.35rem 0.8rem;
+  font:
+    600 1.4rem/1.2 ui-monospace,
+    'SFMono-Regular',
+    Consolas,
+    monospace;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.coding-timer[data-low='true'] {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.coding-banner {
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.8rem;
+  color: var(--danger);
+  background: var(--accent);
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+}
+.coding-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+@media (max-width: 900px) {
+  .coding-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.coding-problem,
+.coding-editor-side {
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.coding-problem h2,
+.coding-problem h3 {
+  margin: 0.8rem 0 0.3rem;
+}
+.coding-statement {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.coding-sample p {
+  margin: 0.3rem 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.coding-sample pre,
+.coding-results pre,
+.coding-code {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  overflow-x: auto;
+  font:
+    0.8rem/1.4 ui-monospace,
+    'SFMono-Regular',
+    Consolas,
+    monospace;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.code-editor,
+.code-input {
+  width: 100%;
+  box-sizing: border-box;
+  font:
+    0.85rem/1.5 ui-monospace,
+    'SFMono-Regular',
+    Consolas,
+    monospace;
+  tab-size: 4;
+  white-space: pre;
+  overflow: auto;
+}
+.code-editor {
+  min-height: 22rem;
+}
+.coding-results ul {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+.coding-results li {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.coding-results li[data-status='PASSED'] strong {
+  color: var(--success);
+}
+.coding-results li:not([data-status='PASSED']) strong {
+  color: var(--danger);
+}
+
+.coding-dialog {
+  width: min(960px, calc(100% - 2rem));
+}
+.coding-state {
+  margin: 0;
+  font-weight: 600;
+}
+.coding-state[data-status='APPROVED'] {
+  color: var(--success);
+}
+.coding-state[data-status='EDITED'],
+.coding-state[data-status='DRAFT'] {
+  color: var(--danger);
+}
+.coding-draft-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.coding-draft-row input {
+  flex: 1 1 18rem;
+}
+.coding-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.75rem;
+}
+.coding-tests {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+.coding-tests li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 12rem;
+  gap: 0.6rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+@media (max-width: 760px) {
+  .coding-tests li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.coding-test-side {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+}
+.coding-sandbox {
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.coding-sandbox [data-ok='true'] strong,
+.coding-sandbox li[data-ok='true'] {
+  color: var(--success);
+}
+.coding-sandbox [data-ok='false'] strong,
+.coding-sandbox li[data-ok='false'] {
+  color: var(--danger);
+}
+.coding-panel {
+  margin: 0 0 0.75rem;
+}
+.coding-panel > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.coding-result {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.coding-summary {
+  margin: 0;
+}
+table.coding-results {
+  width: 100%;
+  border-collapse: collapse;
+}
+table.coding-results th,
+table.coding-results td {
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+table.coding-results tr[data-status='PASSED'] td:nth-child(2) {
+  color: var(--success);
+}
+table.coding-results tr:not([data-status='PASSED']) td:nth-child(2) {
+  color: var(--danger);
+}
+.coding-recording {
+  width: 100%;
+  max-height: 24rem;
+  background: #000;
+}
+
+.coding-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(0 0 0 / 55%);
+}
+.coding-modal {
+  width: min(460px, 100%);
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 2px solid var(--danger);
+  border-radius: var(--radius);
+}
+.coding-modal h2 {
+  margin: 0 0 0.5rem;
+  color: var(--danger);
+}
+
+.coding-section h4 {
+  margin: 0.75rem 0 0.3rem;
+  font-size: 0.9rem;
+}
+.coding-section .coding-code {
+  max-height: 24rem;
+  overflow: auto;
+  white-space: pre;
+}

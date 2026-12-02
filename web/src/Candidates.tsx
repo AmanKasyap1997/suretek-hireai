@@ -25,6 +25,7 @@ import {
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { api, ApiError } from './api';
+import { CodingResult } from './CodingRound';
 import { CallPanel } from './Calls';
 import {
   downloadResume,
@@ -1331,7 +1332,10 @@ function CandidatePanel({
         ) : tab === 'screening' ? (
           <ScreeningPanel applicationId={row.id} hasResume={!!resume} />
         ) : tab === 'calls' ? (
-          <CallPanel applicationId={row.id} />
+          <>
+            <CallPanel applicationId={row.id} />
+            <CodingResult applicationId={row.id} />
+          </>
         ) : tab === 'interviews' ? (
           <ApplicationInterviews applicationId={row.id} onNotice={onNotice} />
         ) : (

@@ -285,6 +285,7 @@ describe('call questions service', () => {
     const service = setup(true, [connection('openai', ok)]);
     await expect(service.settings(actor)).resolves.toEqual({
       enabled: true,
+      coding_round: false,
       ai_available: true,
     });
   });

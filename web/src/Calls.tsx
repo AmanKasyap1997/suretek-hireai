@@ -6,6 +6,7 @@ import {
   faPhone,
   faPhoneVolume,
 } from '@fortawesome/free-solid-svg-icons';
+import { RoundsProgress, type RoundsView } from './InterviewRounds';
 import { api } from './api';
 import { AnswerItem, outcomeLabels, type AnswerRating } from './TestCall';
 import type { CallAnswer, CallOutcome } from './testCallAudio';
@@ -88,6 +89,8 @@ type Call = {
   requested_by_name: string | null;
   /** SCHEDULING: the call that books the interview. */
   purpose?: 'SCREENING' | 'SCHEDULING';
+  /** The interview round (1 HR, 2 technical), or null. */
+  round?: number | null;
   /** Placed by HireAI itself (an automatic step). */
   automatic?: boolean;
   attempt_history: Attempt[];
@@ -97,6 +100,15 @@ type CallsView = {
   blocked: string | null;
   consents: { call: boolean; recording: boolean; transcription: boolean };
   calls: Call[];
+  /** Where the candidate stands in each interview round. */
+  rounds?: RoundsView;
+  /** The round the next call is for, when rounds are on. */
+  due_round?: { round: number; name: string } | null;
+};
+const roundLabels: Record<number, string> = {
+  1: 'HR round',
+  2: 'Technical round',
+  3: 'Coding round',
 };
 
 const when = (value: string) =>
@@ -319,7 +331,11 @@ function CallResult({
           {status.text}
         </span>
         <small>
-          {call.purpose === 'SCHEDULING' ? 'Interview booking call · ' : ''}
+          {call.purpose === 'SCHEDULING'
+            ? 'Interview booking call · '
+            : call.round
+              ? `${roundLabels[call.round] ?? `Round ${call.round}`} · `
+              : ''}
           {languages[call.language]} · asked {when(call.created_at)}
           {call.automatic
             ? ' automatically'
@@ -527,6 +543,34 @@ export function CallPanel({ applicationId }: { applicationId: string }) {
     }
   }
 
+  /** Lets a candidate below a round's pass mark continue. */
+  async function continueRound(round: number) {
+    if (
+      !window.confirm(
+        'Let this candidate continue although they scored below the pass mark? The next step starts now.',
+      )
+    )
+      return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await api(`/applications/${applicationId}/rounds/${round}/continue`, {
+        method: 'POST',
+      });
+      setMessage('The candidate continues to the next step.');
+      await queryClient.invalidateQueries({ queryKey: key });
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : 'The candidate couldn’t continue.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function cancel(id: string) {
     setError('');
     setMessage('');
@@ -562,6 +606,12 @@ export function CallPanel({ applicationId }: { applicationId: string }) {
         </p>
       ) : (
         <>
+          <RoundsProgress
+            view={view.rounds}
+            due={view.due_round}
+            busy={busy}
+            onContinue={(round) => void continueRound(round)}
+          />
           {view.can_call ? (
             <div className="call-form">
               <label className="form-field">
@@ -615,7 +665,11 @@ export function CallPanel({ applicationId }: { applicationId: string }) {
                 onClick={() => void call()}
               >
                 <FontAwesomeIcon icon={faPhone} aria-hidden="true" />{' '}
-                {busy ? 'Requesting…' : 'Call with AI'}
+                {busy
+                  ? 'Requesting…'
+                  : view.due_round
+                    ? `Call for the ${view.due_round.name}`
+                    : 'Call with AI'}
               </button>
             </div>
           ) : (

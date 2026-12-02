@@ -1,0 +1,30 @@
+# Optional, with deploy/sandbox/compose.local-test.yaml: catch HireAI's emails
+# in a local mail catcher (http://localhost:8025) instead of sending them with
+# your .env's SMTP settings, so no real address ever gets a test email.
+# Used by: bash deploy/sandbox/local-test.sh up --catch-mail
+services:
+  mail:
+    profiles: ['coding-test']
+    image: axllent/mailpit:v1.34.0
+    environment:
+      MP_SMTP_TLS_CERT: /run/mail/cert.pem
+      MP_SMTP_TLS_KEY: /run/mail/key.pem
+      MP_SMTP_REQUIRE_TLS: 'true'
+      MP_SMTP_AUTH: local-user:local-mail-password
+    volumes: ['./work/local-mail:/run/mail:ro']
+    ports: ['127.0.0.1:8025:8025']
+
+  coding-api:
+    # The mail catcher's certificate, which the API must trust.
+    volumes: ['./work/local-mail:/run/mail:ro']
+    environment:
+      EMAIL_ADAPTER: smtp
+      SMTP_HOST: mail
+      SMTP_PORT: '1025'
+      SMTP_SECURE: 'true'
+      SMTP_USER: local-user
+      SMTP_PASSWORD: local-mail-password
+      SMTP_FROM: hireai@console.test
+      NODE_EXTRA_CA_CERTS: /run/mail/cert.pem
+    depends_on:
+      mail: { condition: service_started }

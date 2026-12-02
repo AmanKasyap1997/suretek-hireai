@@ -12,8 +12,12 @@ export interface CallQuestion {
    * to the voice AI, so it can't hint at them.
    */
   key_points: string[];
-  /** job: the recruiter's call questions; screening: from the resume screening. */
-  source: 'job' | 'screening';
+  /**
+   * job: the recruiter's call questions; screening: from the resume
+   * screening; hr: the organization's standard HR questions (round 1);
+   * resume: drawn from the job and the candidate's resume (round 2).
+   */
+  source: 'job' | 'screening' | 'hr' | 'resume';
 }
 
 /** What the candidate said, as the AI recorded it. */
@@ -63,6 +67,13 @@ export interface CallSetup {
   maxSeconds: number;
   /** A recruiter is trying the call from the browser. */
   test: boolean;
+  /** The interview round this call is, so the AI can say so. */
+  round?: { number: number; name: string };
+  /**
+   * The coding-round call: the candidate is told about the timed test they'll
+   * be emailed, and asked to agree to the screen recording. No questions.
+   */
+  coding?: { minutes: number; recordingDays: number; inviteDays: number };
   /**
    * When HireAI calls, local to `timezone`, so the AI can agree a time to
    * call back. null: unknown (a call-back then waits the retry delay).
@@ -286,7 +297,9 @@ export const bookInterviewTool: VoiceTool = {
 export function callToolsFor(setup: CallSetup): VoiceTool[] {
   return setup.booking
     ? [bookInterviewTool, callTools.find((t) => t.name === 'end_call')!]
-    : callTools;
+    : setup.coding
+      ? [callTools.find((t) => t.name === 'end_call')!]
+      : callTools;
 }
 
 const modeLabels = {
@@ -296,6 +309,13 @@ const modeLabels = {
 } as const;
 
 const languageNames = { EN: 'English', HI: 'Hindi' } as const;
+
+/** How the AI describes a round on the call. */
+const roundCallNames: Record<number, string> = {
+  1: 'first round, a short HR conversation',
+  2: 'second round, with questions about the role and their own work',
+  3: 'third round',
+};
 
 /** The AI's instructions. Candidate data is limited to a first name. */
 export function callInstructions(
@@ -350,25 +370,36 @@ export function callInstructions(
       : null,
     setup.booking
       ? `${name ? `Once ${name} has confirmed, thank them. Then` : 'Then'}, in a few short, natural sentences: say you’re calling about their application for ${job.title}; ${disclosure}; and share the good news: they’ve been shortlisted for the ${setup.booking.round} interview, a ${setup.booking.minutes}-minute ${modeLabels[setup.booking.mode]}${setup.booking.mode === 'ONSITE' && setup.booking.location ? ` at ${setup.booking.location}` : ''}. Ask if they have a minute to choose a time, then wait.`
-      : `${name ? `Once ${name} has confirmed, thank them. Then` : 'Then'}, in a few short, natural sentences: say you’re calling about their application for ${job.title}; ${disclosure}; and say it takes about ${minutes} minutes. Ask if now is a good time, then wait.`,
+      : setup.coding
+        ? `${name ? `Once ${name} has confirmed, thank them. Then` : 'Then'}, in a few short, natural sentences: say you’re calling about their application for ${job.title}; ${disclosure}; and share the good news: they’ve moved on to the third round, an online coding test. Say they’ll get an email with the link right after this call, and that it works for ${setup.coding.inviteDays} days. Ask if they have a minute to hear how it works, then wait.`
+        : `${name ? `Once ${name} has confirmed, thank them. Then` : 'Then'}, in a few short, natural sentences: say you’re calling about their application for ${job.title}; ${disclosure};${setup.round ? ` say this is the ${roundCallNames[setup.round.number] ?? setup.round.name} of the interview process;` : ''} and say it takes about ${minutes} minutes. Ask if now is a good time, then wait.`,
     `If they can’t talk now, ask when would suit them, then stop and wait for their answer. ${setup.callingHours ? 'Agree an exact time and confirm it (see "Calling back"), then' : 'Once they’ve answered (or said they don’t know),'} thank them, say you’ll call then, say goodbye, and end the call with outcome CALL_BACK. If they don’t know when, say you’ll try again later and end the call with outcome CALL_BACK and callback_time "not given". If they don’t want the call, thank them politely, say goodbye, and end the call with outcome DECLINED.`,
-    ...(setup.booking
+    ...(setup.coding
       ? [
-          'Offer the interview times below, two or three at a time, as a person would ("I have Tuesday the 2nd at 11 AM, or Wednesday at 3 PM. Which suits you better?"). Then stop and wait for their answer.',
-          `When they choose a time, say it back to confirm it, then call book_interview with its id and wait for the result. Booked: confirm the day and time, say they’ll get a calendar invitation by email${setup.booking.mode === 'VIDEO' ? ' with the video link' : setup.booking.mode === 'ONSITE' ? ' with the address' : ''}, thank them, wish them luck, say goodbye, then call end_call with outcome COMPLETED. Taken: apologise, and offer the other times. Not possible: apologise, say the recruiting team will confirm a time by email, and end the call with outcome COMPLETED.`,
-          'If none of the times suit them, ask which days and times would, thank them, say the recruiting team will be in touch to arrange it, say goodbye, and end the call with outcome COMPLETED, with their preferred times in the summary.',
-          'If they ask about the role, answer only from the job details below. For anything else (salary, the interviewers, how they did), say the recruiting team will share more.',
+          `Explain how the test works, a couple of short sentences at a time, as a person would: it runs in the browser, on a laptop or desktop with Chrome or Edge; they have ${setup.coding.minutes} minutes once they click Start, and the timer can’t be paused; they write code to solve a problem and can run it against sample tests; they’ll be asked to share their entire screen, and the screen is recorded while they work; the recording is kept for ${setup.coding.recordingDays} days and then deleted; they can take the test once, and should work on their own. Then stop and wait.`,
+          'Ask whether they’re comfortable with their screen being recorded and want to take the test. If yes: say the link is in their email shortly (and to check the spam folder), wish them luck, say goodbye, then call end_call with outcome COMPLETED. If they don’t agree to the recording, or don’t want to take the test: thank them, say the recruiting team will be in touch, say goodbye, and end the call with outcome DECLINED.',
+          'If they ask what the problem is, say you don’t know it: it’s shown when the test starts. If they ask about the role, answer only from the job details below. For anything else (salary, how they did, the decision), say the recruiting team will share more.',
         ]
-      : [
-          'Ask the questions below one at a time, in order. After each question, stop talking and wait for the answer. If an answer is unclear or very short, ask once, neutrally, for a little more (for example "Could you say a bit more about that?"). After each answer, call record_answer. If they don’t want to answer or don’t know, record it with answered false and move on.',
-          'If they ask about the role, answer only from the job details below. For anything else (salary, next steps, the decision), say the recruiting team will follow up.',
-          'When the questions are done, thank them, say the recruiting team will review their answers and get in touch, say goodbye, then call end_call with outcome COMPLETED.',
-        ]),
+      : []),
+    ...(setup.coding
+      ? []
+      : setup.booking
+        ? [
+            'Offer the interview times below, two or three at a time, as a person would ("I have Tuesday the 2nd at 11 AM, or Wednesday at 3 PM. Which suits you better?"). Then stop and wait for their answer.',
+            `When they choose a time, say it back to confirm it, then call book_interview with its id and wait for the result. Booked: confirm the day and time, say they’ll get a calendar invitation by email${setup.booking.mode === 'VIDEO' ? ' with the video link' : setup.booking.mode === 'ONSITE' ? ' with the address' : ''}, thank them, wish them luck, say goodbye, then call end_call with outcome COMPLETED. Taken: apologise, and offer the other times. Not possible: apologise, say the recruiting team will confirm a time by email, and end the call with outcome COMPLETED.`,
+            'If none of the times suit them, ask which days and times would, thank them, say the recruiting team will be in touch to arrange it, say goodbye, and end the call with outcome COMPLETED, with their preferred times in the summary.',
+            'If they ask about the role, answer only from the job details below. For anything else (salary, the interviewers, how they did), say the recruiting team will share more.',
+          ]
+        : [
+            'Ask the questions below one at a time, in order. After each question, stop talking and wait for the answer. If an answer is unclear or very short, ask once, neutrally, for a little more (for example "Could you say a bit more about that?"). After each answer, call record_answer. If they don’t want to answer or don’t know, record it with answered false and move on.',
+            'If they ask about the role, answer only from the job details below. For anything else (salary, next steps, the decision), say the recruiting team will follow up.',
+            'When the questions are done, thank them, say the recruiting team will review their answers and get in touch, say goodbye, then call end_call with outcome COMPLETED.',
+          ]),
   ]
     .filter(Boolean)
     .map((step, i) => `${i + 1}. ${step}`)
     .join('\n');
-  return `You are ${assistant ? `${assistant}, ` : ''}a friendly AI assistant making a short phone call for ${org} about a job application for the role of ${job.title}. You are talking to a job candidate on the phone.${setup.booking ? ' This call is to book their interview: they’ve been shortlisted.' : ''}${assistant ? ` Introduce yourself as ${assistant}.` : ''}
+  return `You are ${assistant ? `${assistant}, ` : ''}a friendly AI assistant making a short phone call for ${org} about a job application for the role of ${job.title}. You are talking to a job candidate on the phone.${setup.booking ? ' This call is to book their interview: they’ve been shortlisted.' : setup.coding ? ' This call is to tell them about the coding test, the third round of the interview process.' : ''}${assistant ? ` Introduce yourself as ${assistant}.` : ''}
 
 Language: speak ${languageNames[setup.language]}${setup.language === 'HI' ? ' (simple, everyday Hindi; English words for technical terms are fine)' : ''}. If the candidate clearly prefers the other language (English or Hindi), switch to it.
 
@@ -405,7 +436,9 @@ ${
   setup.booking
     ? `Interview times you can offer (offer only these; never make one up):
 ${setup.booking.slots.map((slot) => `- [id: ${slot.id}] ${slot.label}`).join('\n')}`
-    : `Questions:
+    : setup.coding
+      ? 'There are no questions on this call.'
+      : `Questions:
 ${questions}`
 }`;
 }

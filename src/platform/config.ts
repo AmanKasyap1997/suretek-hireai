@@ -68,6 +68,24 @@ const schema = z
     CLAMAV_HOST: z.string().min(1).default('127.0.0.1'),
     CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
     CLAMAV_TIMEOUT_MS: z.coerce.number().int().min(100).max(8000).default(5000),
+    /**
+     * Where candidates' coding-test code runs. off: nowhere (the coding round
+     * can't run code). bwrap: in a bubblewrap sandbox that must pass its
+     * self-test first (deploy/sandbox/README.md).
+     */
+    CODE_SANDBOX: z.enum(['off', 'bwrap']).default('off'),
+    /** An unprivileged OS user the sandbox runs as, via sudo (required in production). */
+    CODE_SANDBOX_USER: z
+      .string()
+      .trim()
+      .regex(/^[a-z_][a-z0-9_-]{0,31}$/)
+      .optional(),
+    CODE_SANDBOX_PYTHON: z.string().min(1).default('/usr/bin/python3'),
+    /** The Node.js binary candidates' JavaScript runs on (readable by the sandbox user). */
+    CODE_SANDBOX_NODE: z.string().min(1).optional(),
+    CODE_SANDBOX_MAX_PARALLEL: z.coerce.number().int().min(1).max(8).default(2),
+    /** Screen recordings and coding tests are deleted after this many days. */
+    CODING_RECORDING_DAYS: z.coerce.number().int().min(1).max(90).default(15),
     DOCUMENT_SCAN_MAX_ATTEMPTS: z.coerce
       .number()
       .int()

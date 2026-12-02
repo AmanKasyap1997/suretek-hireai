@@ -107,6 +107,10 @@ export class CallQuestionsService {
     const settings = await aiSettings(this.db, actor.tenantId);
     return {
       enabled: settings.callingEnabled,
+      // Round 3 is on: jobs can have a coding problem.
+      coding_round:
+        settings.callingEnabled &&
+        settings.interviewRounds?.coding.enabled === true,
       ai_available:
         (await enabledAiConnections(this.db, actor.tenantId)).length > 0,
     };

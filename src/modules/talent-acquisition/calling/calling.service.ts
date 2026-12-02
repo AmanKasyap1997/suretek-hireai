@@ -11,7 +11,12 @@ import { E164 } from '../../organization-integrations/plivo';
 import { callQuestionsSchema } from '../jobs';
 import { CallDispatchService } from './call-dispatch.service';
 import { CallRecordsService } from './call-records.service';
-import { callQuestions } from './call-script';
+import { CallQuestion, callQuestions } from './call-script';
+import {
+  InterviewRoundsService,
+  RoundPlan,
+  startRound,
+} from './interview-rounds.service';
 import { callingProblem, callingRules } from './call-setup';
 import { PhoneCallsService } from './phone-calls.service';
 import { Actor } from '../../../shared/actor';
@@ -92,8 +97,16 @@ export async function planCallRequest(
   input: CallRequestInput,
   options: {
     optionalConsents?: boolean;
-    /** SCHEDULING: the call that books the interview. */
-    purpose?: 'SCREENING' | 'SCHEDULING';
+    /**
+     * SCHEDULING: the call that books the interview. CODING_INTRO: the call
+     * that tells the candidate about the coding test (round 3's call).
+     */
+    purpose?: 'SCREENING' | 'SCHEDULING' | 'CODING_INTRO';
+    /**
+     * An interview round: the call asks these questions (prepared beforehand,
+     * as round 2's come from the AI) instead of the job's own.
+     */
+    round?: { plan: RoundPlan; questions: CallQuestion[] };
   } = {},
 ): Promise<CallRequestRow> {
   // Lock candidate first, so consent revocations and plan creation serialize.
@@ -196,18 +209,25 @@ export async function planCallRequest(
       );
     }
   }
-  const purpose = options.purpose ?? 'SCREENING';
-  // A booking call asks no questions: it offers interview times.
+  const purpose =
+    options.purpose ??
+    (options.round?.plan.round === 3 ? 'CODING_INTRO' : 'SCREENING');
+  // A booking call asks no questions (it offers interview times), nor does
+  // the call about the coding test.
   const questions =
-    purpose === 'SCHEDULING'
+    purpose === 'SCHEDULING' || purpose === 'CODING_INTRO'
       ? []
-      : callQuestions(
-          jobQuestions(current.call_questions),
-          await screeningQuestions(tx, actor.tenantId, input.applicationId),
-        );
+      : options.round
+        ? options.round.questions
+        : callQuestions(
+            jobQuestions(current.call_questions),
+            await screeningQuestions(tx, actor.tenantId, input.applicationId),
+          );
   if (purpose === 'SCREENING' && !questions.length)
     throw new ConflictException(
-      'Add call questions to this job (Jobs → Call questions) before calling candidates.',
+      options.round
+        ? `No questions are available for the ${options.round.plan.name}: check the interview rounds in Integrations.`
+        : 'Add call questions to this job (Jobs → Call questions) before calling candidates.',
     );
   const when = nextCallingTime(rules.policies, now);
   if (!when)
@@ -215,8 +235,8 @@ export async function planCallRequest(
       'The calling hours never overlap, so no call can be placed',
     );
   const request = await tx.one<CallRequestRow>(
-    `INSERT INTO call_requests (tenant_id,application_id,requested_by,language,recording,transcription,idempotency_key,status,questions,next_attempt_at,max_attempts,purpose)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+    `INSERT INTO call_requests (tenant_id,application_id,requested_by,language,recording,transcription,idempotency_key,status,questions,next_attempt_at,max_attempts,purpose,round)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
        RETURNING ${requestColumns}`,
     [
       actor.tenantId,
@@ -231,8 +251,17 @@ export async function planCallRequest(
       when,
       readConfig().CALL_MAX_ATTEMPTS,
       purpose,
+      options.round?.plan.round ?? null,
     ],
   );
+  if (options.round)
+    await startRound(
+      tx,
+      actor.tenantId,
+      input.applicationId,
+      options.round.plan,
+      request!.id,
+    );
   await audit(tx, actor, 'call_request.planned', 'call_request', request!.id, {
     applicationId: input.applicationId,
     language: input.language,
@@ -241,6 +270,7 @@ export async function planCallRequest(
     questions: questions.length,
     scheduledFor: when.toISOString(),
     purpose,
+    ...(options.round ? { round: options.round.plan.round } : {}),
     automatic: actor.userId === null,
   });
   return request!;
@@ -284,6 +314,7 @@ export class CallingService {
     private readonly records: CallRecordsService,
     private readonly dispatcher: CallDispatchService,
     private readonly phone: PhoneCallsService,
+    private readonly rounds: InterviewRoundsService,
   ) {}
 
   async recordConsent(actor: Actor, candidateId: string, input: ConsentInput) {
@@ -388,8 +419,14 @@ export class CallingService {
     input: CallRequestInput,
     options: { optionalConsents?: boolean } = {},
   ) {
+    // With interview rounds on, a shortlisted candidate is called for the
+    // round they're due for; otherwise it's the single screening call.
+    const round = await this.dueRound(actor.tenantId, input.applicationId);
     const request = await this.db.transaction((tx) =>
-      planCallRequest(tx, this.clock.now(), actor, input, options),
+      planCallRequest(tx, this.clock.now(), actor, input, {
+        ...options,
+        ...(round ? { round } : {}),
+      }),
     );
     if (
       request.status === CallRequestStatus.PLANNED &&
@@ -398,6 +435,25 @@ export class CallingService {
     )
       this.dispatcher.wake();
     return request;
+  }
+
+  /** The round a shortlisted candidate is due for, with its questions. */
+  private async dueRound(tenantId: string, applicationId: string) {
+    const application = await this.db.one<{ stage: string }>(
+      'SELECT stage FROM applications WHERE tenant_id=$1 AND id=$2',
+      [tenantId, applicationId],
+    );
+    if (application?.stage !== ApplicationStage.SHORTLISTED) return null;
+    const plan = await this.rounds.next(this.db, tenantId, applicationId);
+    if (!plan) return null;
+    const blocked = await this.rounds.blocker(tenantId, applicationId, plan);
+    if (blocked) throw new ConflictException(blocked);
+    const { questions } = await this.rounds.questionsFor(
+      tenantId,
+      applicationId,
+      plan,
+    );
+    return { plan, questions };
   }
 
   /**
@@ -509,6 +565,14 @@ export class CallingService {
       actor,
       applicationId,
     );
+    // An HR or technical round brings its own questions: the job's aren't needed.
+    const due =
+      application.stage === ApplicationStage.SHORTLISTED
+        ? await this.rounds.next(this.db, actor.tenantId, applicationId)
+        : null;
+    const dueBlocked = due
+      ? await this.rounds.blocker(actor.tenantId, applicationId, due)
+      : null;
     const active = calls.some(
       (c) =>
         c.status === CallRequestStatus.IN_PROGRESS ||
@@ -526,11 +590,13 @@ export class CallingService {
               ? 'The candidate chose not to be called on their application.'
               : !application.phone || !E164.test(application.phone)
                 ? 'The candidate has no phone number in international format.'
-                : !jobQuestions(application.call_questions).length
+                : !due && !jobQuestions(application.call_questions).length
                   ? 'Add call questions to this job before calling candidates.'
-                  : active
-                    ? 'A call is already scheduled or in progress.'
-                    : null);
+                  : dueBlocked
+                    ? dueBlocked
+                    : active
+                      ? 'A call is already scheduled or in progress.'
+                      : null);
     return {
       can_call: !blocked,
       blocked,
@@ -540,6 +606,9 @@ export class CallingService {
         transcription: granted(ConsentScope.TRANSCRIPTION),
       },
       calls,
+      // The interview rounds: where this candidate stands, and which is next.
+      rounds: await this.rounds.view(this.db, actor.tenantId, applicationId),
+      due_round: due ? { round: due.round, name: due.name } : null,
     };
   }
 

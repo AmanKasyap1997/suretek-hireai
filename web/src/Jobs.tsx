@@ -30,6 +30,7 @@ import { api } from './api';
 import { useAuth } from './auth';
 import { TestCallDialog } from './TestCall';
 import { HiringTeamDialog } from './HiringTeam';
+import { CodingProblemDialog } from './CodingRound';
 import {
   InterviewBookingDialog,
   type InterviewSetup,
@@ -2201,6 +2202,19 @@ export function JobsPage() {
   } | null>(null);
   const [closing, setClosing] = useState<Job | null>(null);
   const [booking, setBooking] = useState<Job | null>(null);
+  const [coding, setCoding] = useState<Job | null>(null);
+  // Round 3 is on: jobs can have a coding problem.
+  const codingRound =
+    useQuery({
+      queryKey: ['call-questions-settings'],
+      queryFn: () =>
+        api<{
+          enabled: boolean;
+          coding_round?: boolean;
+          ai_available: boolean;
+        }>('/jobs/call-questions/settings'),
+      retry: false,
+    }).data?.coding_round === true;
   const [team, setTeam] = useState<Job | null>(null);
   const [outcome, setOutcome] = useState<{
     title: string;
@@ -2485,6 +2499,16 @@ export function JobsPage() {
           }}
         />
       )}
+      {coding && (
+        <CodingProblemDialog
+          job={coding}
+          onClose={() => setCoding(null)}
+          onSaved={(text) => {
+            setCoding(null);
+            setMessage(text);
+          }}
+        />
+      )}
       {closing && (
         <CloseJobDialog
           job={closing}
@@ -2708,6 +2732,15 @@ export function JobsPage() {
                             >
                               Interview booking
                               {job.interview_setup ? ' · On' : ''}
+                            </button>
+                          )}
+                          {codingRound && canWorkOn(job) && (
+                            <button
+                              type="button"
+                              aria-label={`Coding round for ${job.title}`}
+                              onClick={() => setCoding(job)}
+                            >
+                              Coding round
                             </button>
                           )}
                           {job.status !== 'CLOSED' && canManage && (

@@ -44,6 +44,10 @@ export class PrivacyService {
       recording_key: string;
       recording_version: string | null;
     }[] = [];
+    let screenRecordings: {
+      object_key: string;
+      version_id: string | null;
+    }[] = [];
     const eligible = await this.db.transaction(async (tx) => {
       const candidate = await tx.one<{ erased_at: Date | null }>(
         'SELECT erased_at FROM candidates WHERE tenant_id=$1 AND id=$2 FOR NO KEY UPDATE',
@@ -75,6 +79,23 @@ export class PrivacyService {
         // AI screenings quote the resume, so they go with it.
         await tx.query(
           'DELETE FROM application_screenings s USING applications a WHERE s.tenant_id=$1 AND a.tenant_id=s.tenant_id AND a.id=s.application_id AND a.candidate_id=$2',
+          [actor.tenantId, id],
+        );
+        // Interview round scores come from the candidate's call answers.
+        await tx.query(
+          'DELETE FROM application_rounds r USING applications a WHERE r.tenant_id=$1 AND a.tenant_id=r.tenant_id AND a.id=r.application_id AND a.candidate_id=$2',
+          [actor.tenantId, id],
+        );
+        // Coding tests: the code, the results and the screen recording.
+        screenRecordings = await tx.query<{
+          object_key: string;
+          version_id: string | null;
+        }>(
+          'DELETE FROM coding_recording_chunks k USING coding_sessions s,applications a WHERE k.tenant_id=$1 AND s.tenant_id=k.tenant_id AND s.id=k.session_id AND a.tenant_id=s.tenant_id AND a.id=s.application_id AND a.candidate_id=$2 RETURNING k.object_key,k.version_id',
+          [actor.tenantId, id],
+        );
+        await tx.query(
+          'DELETE FROM coding_sessions s USING applications a WHERE s.tenant_id=$1 AND a.tenant_id=s.tenant_id AND a.id=s.application_id AND a.candidate_id=$2',
           [actor.tenantId, id],
         );
         // AI call answers, transcripts and recordings are the candidate's words.
@@ -109,6 +130,17 @@ export class PrivacyService {
       } catch {
         this.logger.warn(
           'An erased candidate’s call recording couldn’t be deleted; reconcile private storage',
+        );
+      }
+    for (const part of screenRecordings)
+      try {
+        await this.recordings.delete(
+          part.object_key,
+          part.version_id ?? undefined,
+        );
+      } catch {
+        this.logger.warn(
+          'An erased candidate’s screen recording couldn’t be deleted; reconcile private storage',
         );
       }
     // Commit the tombstone first. Storage failures leave inaccessible documents for retry.

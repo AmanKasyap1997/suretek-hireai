@@ -2,7 +2,7 @@ import { requestLogging } from './platform/http/logging';
 import { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
-import { json, urlencoded } from 'express';
+import { json, raw, urlencoded } from 'express';
 import { ApiExceptionFilter } from './platform/http/exception.filter';
 import { readConfig } from './platform/config';
 import { tenantContextMiddleware } from './platform/database/tenant-context';
@@ -15,6 +15,11 @@ export function configureApp(app: INestApplication): void {
   app.use(helmet());
   app.use(json({ limit: '1mb' }));
   app.use(urlencoded({ extended: false, limit: '1mb' }));
+  // Parts of a candidate's screen recording arrive as raw bytes (at most 1 MB).
+  app.use(
+    '/api/v1/public',
+    raw({ type: 'application/octet-stream', limit: '1mb' }),
+  );
   app.enableCors({
     origin: cfg.CORS_ORIGINS.split(',').filter(Boolean),
     credentials: false,

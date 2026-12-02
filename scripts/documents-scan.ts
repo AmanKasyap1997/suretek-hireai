@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import 'dotenv/config';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
+import { INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../src/app.module';
 import { DbService } from '../src/platform/database/db.service';
@@ -9,7 +10,40 @@ import { runWithTenant } from '../src/platform/database/tenant-context';
 import { Actor, Role } from '../src/shared/actor';
 import { ADMIN_ROLES } from '../src/shared/role-groups';
 import { forEveryOrganization } from './maintenance-organizations';
-import { DocumentsScanService } from '../src/modules/talent-acquisition';
+import {
+  DocumentsScanService,
+  HiringAutomationService,
+} from '../src/modules/talent-acquisition';
+/**
+ * The virus scan, and the coding round's housekeeping (finishing tests that
+ * ran out of time, deleting old screen recordings). Each runs even if the
+ * other fails; a failure is still reported afterwards.
+ */
+async function housekeeping(
+  app: INestApplicationContext,
+  actor: Actor,
+  limit: number,
+) {
+  let result = {};
+  let failure: unknown;
+  try {
+    result = await app
+      .get(HiringAutomationService)
+      .codingMaintenance(actor.tenantId);
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    result = {
+      ...(await app.get(DocumentsScanService).sweep(actor, limit)),
+      ...result,
+    };
+  } catch (error) {
+    failure ??= error;
+  }
+  if (failure) throw failure;
+  return result;
+}
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -40,7 +74,7 @@ async function main() {
       );
     if (all) {
       const summary = await forEveryOrganization(app, (actor) =>
-        app.get(DocumentsScanService).sweep(actor, limit),
+        housekeeping(app, actor, limit),
       );
       console.log(JSON.stringify(summary));
       if (summary.failedOrganizations.length) process.exitCode = 1;
@@ -58,9 +92,7 @@ async function main() {
           'Document scan requires an active administrator in the selected tenant',
         );
       const actor: Actor = { tenantId, userId, role: user.role };
-      console.log(
-        JSON.stringify(await app.get(DocumentsScanService).sweep(actor, limit)),
-      );
+      console.log(JSON.stringify(await housekeeping(app, actor, limit)));
     });
   } finally {
     await app.close();

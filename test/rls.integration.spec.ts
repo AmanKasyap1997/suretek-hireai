@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Pool, PoolClient } from 'pg';
 import { DbService } from '../src/platform/database/db.service';
 import { runWithTenant } from '../src/platform/database/tenant-context';
@@ -246,6 +246,21 @@ async function tenantFixture(client: PoolClient): Promise<TenantFixture> {
      WHERE cr.tenant_id=$1 AND ic.tenant_id=$1 LIMIT 1`,
     [tenantId],
   );
+  await client.query(
+    `INSERT INTO application_rounds(tenant_id,application_id,round,status,pass_score,call_request_id)
+     SELECT $1,$2,1,'CALLING',70,id FROM call_requests WHERE tenant_id=$1 LIMIT 1`,
+    [tenantId, applicationId],
+  );
+  const sessionId = randomUUID();
+  await client.query(
+    `INSERT INTO coding_sessions(id,tenant_id,application_id,token_hash,problem,minutes,invite_expires_at)
+     VALUES($1,$2,$3,$4,'{}',60,now()+interval '7 days')`,
+    [sessionId, tenantId, applicationId, randomBytes(32).toString('hex')],
+  );
+  await client.query(
+    `INSERT INTO coding_recording_chunks(tenant_id,session_id,seq,object_key,bytes) VALUES($1,$2,0,$3,10)`,
+    [tenantId, sessionId, `${tenantId}/${randomUUID()}`],
+  );
   return { tenantId, organizationId, userId, candidateId, consentId, auditId };
 }
 
@@ -323,6 +338,9 @@ describe('PostgreSQL row-level isolation with the non-owner runtime role', () =>
         ],
       );
       for (const table of [
+        'coding_recording_chunks',
+        'coding_sessions',
+        'application_rounds',
         'call_attempts',
         'application_screenings',
         'application_details',

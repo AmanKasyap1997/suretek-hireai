@@ -13,10 +13,20 @@ import { CallAssessmentService } from './call-assessment.service';
 import { OrganizationAiService } from '../../organization-integrations/organization-ai';
 import { HiringAutomationService } from './hiring-automation.service';
 import { InterviewBookingService } from './interview-booking';
+import { InterviewRoundsService } from './interview-rounds.service';
+import { CodingService } from './coding/coding.service';
+import { CodingController } from './coding/coding.controller';
+import { CodingPublicController } from './coding/coding-public.controller';
+import { BubblewrapSandbox, CodeSandbox } from './coding/sandbox';
 
 @Module({
   imports: [IntegrationsModule],
-  controllers: [CallingController, CallWebhooksController],
+  controllers: [
+    CallingController,
+    CallWebhooksController,
+    CodingController,
+    CodingPublicController,
+  ],
   providers: [
     CallingService,
     CallingClock,
@@ -28,6 +38,9 @@ import { InterviewBookingService } from './interview-booking';
     CallAssessmentService,
     OrganizationAiService,
     InterviewBookingService,
+    InterviewRoundsService,
+    { provide: CodeSandbox, useClass: BubblewrapSandbox },
+    CodingService,
     HiringAutomationService,
   ],
   exports: [
@@ -36,6 +49,8 @@ import { InterviewBookingService } from './interview-booking';
     CallDispatchService,
     CallRecordsService,
     HiringAutomationService,
+    InterviewRoundsService,
+    CodingService,
     CallAssessmentService,
   ],
 })

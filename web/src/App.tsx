@@ -33,6 +33,7 @@ import { InterviewsPage } from './Interviews';
 import { ManagerHome } from './ManagerHome';
 import { ApplyPage, CareersJobsPage } from './Careers';
 import { Team, AcceptInvitation } from './SaasPages';
+import { CodingTest } from './CodingTest';
 import { ContactVerificationPage } from './ContactVerification';
 import {
   allowedDestination,
@@ -563,6 +564,8 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/accept-invitation" element={<AcceptInvitation />} />
+      {/* A candidate's coding test: the emailed link is the only credential. */}
+      <Route path="/coding" element={<CodingTest />} />
       {/* Candidates confirm the contact choices they made when applying. */}
       <Route
         path="/contact-verification"

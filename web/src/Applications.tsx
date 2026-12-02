@@ -18,6 +18,7 @@ import {
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { api, ApiError } from './api';
+import { CodingResult } from './CodingRound';
 import { CallPanel, JobCallsBar } from './Calls';
 import { ApplicationInterviews } from './Interviews';
 import { useAuth } from './auth';
@@ -1277,7 +1278,10 @@ function ApplicationDialog({
               </section>
             )}
             {canScreen && !value.candidate.erased && (
-              <CallPanel applicationId={value.id} />
+              <>
+                <CallPanel applicationId={value.id} />
+                <CodingResult applicationId={value.id} />
+              </>
             )}
             <DecisionPanel value={value} />
           </>

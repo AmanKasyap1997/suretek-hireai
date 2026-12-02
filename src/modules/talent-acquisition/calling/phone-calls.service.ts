@@ -28,6 +28,7 @@ interface AttemptContext {
   language: 'EN' | 'HI';
   questions: CallQuestion[];
   purpose: string;
+  round: number | null;
   slots: { id: string; label: string }[] | null;
   recording: boolean;
   transcription: boolean;
@@ -106,7 +107,7 @@ export class PhoneCallsService {
   private attempt(tenantId: string, attemptId: string) {
     return this.db.one<AttemptContext>(
       `SELECT ca.id,ca.status,cr.status AS request_status,cr.application_id,cr.language,cr.questions,
-         cr.purpose,ca.slots,ca.recording,ca.transcription,ca.provider_request_id,ca.provider_call_id,
+         cr.purpose,cr.round,ca.slots,ca.recording,ca.transcription,ca.provider_request_id,ca.provider_call_id,
          ic.environment,ic.encrypted_credentials
        FROM call_attempts ca
        JOIN call_requests cr ON cr.tenant_id=ca.tenant_id AND cr.id=ca.call_request_id

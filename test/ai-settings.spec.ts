@@ -162,6 +162,15 @@ describe('organization AI settings', () => {
         call_shortlisted: false,
         interview_score: null,
       },
+      // Off until an HR Admin sets the interview rounds up.
+      rounds: {
+        config: expect.objectContaining({
+          hr: { enabled: false, passScore: 70 },
+          technical: { enabled: false, passScore: 70, questionCount: 6 },
+        }),
+        saved: false,
+        suggested_hr_questions: expect.any(Array),
+      },
       calling: {
         voice_providers: [
           { provider: 'openai', label: 'OpenAI Realtime' },

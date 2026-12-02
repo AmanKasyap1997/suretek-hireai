@@ -6,6 +6,12 @@ import { Actor } from '../../shared/actor';
 import { decryptSecret } from '../super-admin/secrets';
 import { plivoConnection } from './plivo';
 import {
+  InterviewRounds,
+  defaultInterviewRounds,
+  interviewRoundsSchema,
+  suggestedHrQuestions,
+} from './interview-rounds';
+import {
   AiProvider,
   JsonRequest,
   JsonResult,
@@ -85,6 +91,8 @@ export interface AiSettings {
   autoCallShortlisted: boolean;
   /** Move to interviews, and book one, at this call score or more (null: off). */
   autoInterviewScore: number | null;
+  /** The AI call rounds before the live interview (null: none). */
+  interviewRounds: InterviewRounds | null;
 }
 
 /** AI providers with a realtime voice model. */
@@ -193,6 +201,7 @@ export const aiAutomationSchema = z
   })
   .strict();
 export type AiAutomationInput = z.infer<typeof aiAutomationSchema>;
+export { interviewRoundsSchema };
 
 /**
  * The voice AIs that may take a call, in order: the chosen one only, or
@@ -223,9 +232,10 @@ export async function aiSettings(
     auto_shortlist_score: number | null;
     auto_call_shortlisted: boolean;
     auto_interview_score: number | null;
+    interview_rounds: unknown;
   }>(
     `SELECT screening_provider,screening_fallback,calling_enabled,calling_provider,calling_voice,calling_assistant_name,
-       auto_shortlist_score,auto_call_shortlisted,auto_interview_score
+       auto_shortlist_score,auto_call_shortlisted,auto_interview_score,interview_rounds
      FROM organization_ai_settings WHERE tenant_id=$1`,
     [tenantId],
   );
@@ -239,6 +249,13 @@ export async function aiSettings(
     autoShortlistScore: row?.auto_shortlist_score ?? null,
     autoCallShortlisted: row?.auto_call_shortlisted ?? false,
     autoInterviewScore: row?.auto_interview_score ?? null,
+    // A saved value that no longer validates counts as no rounds.
+    interviewRounds: row?.interview_rounds
+      ? (() => {
+          const parsed = interviewRoundsSchema.safeParse(row.interview_rounds);
+          return parsed.success ? parsed.data : null;
+        })()
+      : null,
   };
 }
 
@@ -405,6 +422,12 @@ export class OrganizationAiService {
         call_shortlisted: settings.autoCallShortlisted,
         interview_score: settings.autoInterviewScore,
       },
+      rounds: {
+        // What's saved, or the defaults (everything off) to start from.
+        config: settings.interviewRounds ?? defaultInterviewRounds(),
+        saved: !!settings.interviewRounds,
+        suggested_hr_questions: suggestedHrQuestions,
+      },
       calling: await callingStatus(
         this.db,
         tenantId,
@@ -488,6 +511,32 @@ export class OrganizationAiService {
           previousProvider: previous.callingProvider,
           voice,
           assistantName,
+        },
+      );
+    });
+    return this.settingsView(actor.tenantId);
+  }
+
+  /** Saves the interview rounds: which are on, pass marks and HR questions. */
+  async updateRounds(actor: Actor, input: InterviewRounds) {
+    await this.db.transaction(async (tx) => {
+      await tx.query(
+        `INSERT INTO organization_ai_settings(tenant_id,interview_rounds,updated_by)
+         VALUES($1,$2,$3)
+         ON CONFLICT (tenant_id) DO UPDATE SET interview_rounds=EXCLUDED.interview_rounds,
+           updated_by=EXCLUDED.updated_by,updated_at=now()`,
+        [actor.tenantId, JSON.stringify(input), actor.userId],
+      );
+      await audit(
+        tx,
+        actor,
+        'organization.interview_rounds_updated',
+        'organization',
+        actor.tenantId,
+        {
+          hr: input.hr,
+          technical: input.technical,
+          hrQuestions: input.hrQuestions.length,
         },
       );
     });

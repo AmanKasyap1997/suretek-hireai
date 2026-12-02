@@ -6,6 +6,7 @@ import { BodySchema, parse } from '../../platform/http/validation';
 import {
   OrganizationAiService,
   aiAutomationSchema,
+  interviewRoundsSchema,
   aiCallingSchema,
   aiSettingsSchema,
 } from './organization-ai';
@@ -54,5 +55,15 @@ export class AiSettingsController {
   })
   automation(@CurrentUser() actor: Actor, @Body() body: unknown) {
     return this.ai.updateAutomation(actor, parse(aiAutomationSchema, body));
+  }
+
+  @Put('rounds')
+  @BodySchema(interviewRoundsSchema)
+  @ApiOperation({
+    summary:
+      'Interview rounds after shortlisting: an HR round (standard questions) and a technical round (questions from the job and the resume), each passed at its pass mark. Only then does the next round start; nobody is rejected automatically.',
+  })
+  rounds(@CurrentUser() actor: Actor, @Body() body: unknown) {
+    return this.ai.updateRounds(actor, parse(interviewRoundsSchema, body));
   }
 }

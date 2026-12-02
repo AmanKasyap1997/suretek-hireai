@@ -10,6 +10,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { api } from './api';
 import { TestCallDialog } from './TestCall';
+import { InterviewRoundsSettings } from './InterviewRounds';
 import {
   AutoInterviewSettings,
   AutoShortlistSettings,
@@ -583,6 +584,7 @@ export function AiCallingSettings() {
                 </button>
               </div>
               <AutoInterviewSettings />
+              <InterviewRoundsSettings />
             </>
           )}
         </>

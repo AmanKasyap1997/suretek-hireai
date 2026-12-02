@@ -4,6 +4,18 @@ export { CallingService } from './calling.service';
 export { CallDispatchService } from './call-dispatch.service';
 export { CallRecordsService } from './call-records.service';
 export { HiringAutomationService } from './hiring-automation.service';
+export { InterviewRoundsService } from './interview-rounds.service';
+export { CodingService } from './coding/coding.service';
+export type { CodingFinish } from './coding/coding.service';
+export {
+  BubblewrapSandbox,
+  CodeSandbox,
+  SandboxUnavailable,
+  sandboxCommand,
+} from './coding/sandbox';
+export type { RunResult, SandboxStatus } from './coding/sandbox';
+export { codingScore, gradeTests } from './coding/coding-grader';
+export { CodingDraftError, normalizeCodingDraft } from './coding/coding-draft';
 export {
   InterviewBookingService,
   openSlots,

@@ -9,6 +9,7 @@ export { jobDescriptionSchema, jobSchema } from './jobs.schemas';
 export { CallQuestionsService } from './call-questions.service';
 export {
   callQuestionDraftSchema,
+  callQuestionsJsonSchema,
   callQuestionsSchema,
   callQuestionsPrompt,
   callQuestionsSystemPrompt,

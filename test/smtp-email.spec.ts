@@ -157,6 +157,41 @@ describe('SMTP EmailPort with a fake TLS SMTP server', () => {
     expect(decoded).not.toContain('?token=');
     expect(decoded).not.toContain('test-password');
   });
+  it('sends the coding test link in the fragment, with the rules, escaped', async () => {
+    let raw = '';
+    const port = await start({
+      secure: true,
+      onAuth(_auth, _session, callback) {
+        callback(null, { user: 'test' });
+      },
+      onData(stream, _session, callback) {
+        stream.on('data', (chunk) => {
+          raw += chunk.toString();
+        });
+        stream.on('end', () => callback());
+      },
+    });
+    expect(
+      await adapter(port).sendCodingTest({
+        to: 'candidate@example.test',
+        candidateName: '<Priya>',
+        organizationName: '<Acme & Co>',
+        organizationSlug: 'acme',
+        jobTitle: 'Backend Developer',
+        minutes: 45,
+        recordingDays: 15,
+        token: 'b'.repeat(43),
+        expiresAt: new Date('2030-01-01T00:00:00Z'),
+      }),
+    ).toBe(true);
+    const decoded = raw.replace(/=\r\n/g, '').replace(/=3D/g, '=');
+    expect(decoded).toContain('/console/coding#organization=acme&token=');
+    expect(decoded).toContain('&lt;Acme &amp; Co&gt;');
+    expect(decoded).toContain('45 minutes');
+    expect(decoded).toContain('15 days');
+    expect(decoded).toMatch(/screen is recorded/);
+    expect(decoded).not.toContain('?token=');
+  });
   it('tells a repeat applicant, escaped, that the first application was kept', async () => {
     let raw = '';
     const port = await start({

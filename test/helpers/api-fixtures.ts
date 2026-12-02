@@ -171,6 +171,9 @@ export function useApiFixture() {
         [[tenantA, tenantB]],
       );
       for (const table of [
+        'coding_recording_chunks',
+        'coding_sessions',
+        'application_rounds',
         'call_attempts',
         'application_screenings',
         'application_details',

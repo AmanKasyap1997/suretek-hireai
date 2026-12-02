@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Query,
@@ -22,6 +23,7 @@ import {
   jobCallsSchema,
 } from './calling.schemas';
 import { CallingService } from './calling.service';
+import { HiringAutomationService } from './hiring-automation.service';
 import { CallRecordsService } from './call-records.service';
 import { TestCallsService, testCallSchema } from './test-calls.service';
 
@@ -34,6 +36,7 @@ export class CallingController {
     private readonly calling: CallingService,
     private readonly records: CallRecordsService,
     private readonly tests: TestCallsService,
+    private readonly automation: HiringAutomationService,
   ) {}
 
   @Post('candidates/:id/consents')
@@ -103,6 +106,24 @@ export class CallingController {
     @Param('id', ParseUUIDPipe) applicationId: string,
   ) {
     return this.calling.applicationCalls(actor, applicationId);
+  }
+
+  @Post('applications/:id/rounds/:round/continue')
+  @ApiOperation({
+    summary:
+      'Let a candidate who scored below a round’s pass mark continue: the round counts as passed and the next step starts',
+  })
+  continueRound(
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) applicationId: string,
+    @Param('round', ParseIntPipe) round: number,
+  ) {
+    return this.automation.continueRound(
+      actor.tenantId,
+      actor.userId,
+      applicationId,
+      round,
+    );
   }
 
   @Post('jobs/:id/calls')

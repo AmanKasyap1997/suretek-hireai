@@ -1,0 +1,53 @@
+# Try the coding round (round 3) on a laptop. Used by deploy/sandbox/local-test.sh:
+#
+#   docker compose -f compose.yaml -f deploy/sandbox/compose.local-test.yaml --profile coding-test ...
+#
+# The code runner needs Linux, so the API runs in a Linux container here (the
+# same deploy/sandbox/setup.sh as a server runs inside it). Emails go out with
+# the SMTP settings in your .env; compose.local-test.mail.yaml swaps in a mail
+# catcher instead (local-test.sh up --catch-mail). LOCAL TEST ONLY: the
+# container is privileged, so never use this file on a server.
+services:
+  coding-api:
+    profiles: ['coding-test']
+    image: hireai-coding-local-test
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM node:24-bookworm
+        RUN apt-get update \
+         && apt-get install -y --no-install-recommends bubblewrap python3 sudo util-linux \
+         && rm -rf /var/lib/apt/lists/*
+    privileged: true
+    init: true
+    working_dir: /app
+    # The code built on your machine (npm run build), as the server would run it.
+    volumes: ['.:/app']
+    # Your development settings, with the few changes below. Your DATABASE_URL
+    # is used too, with "localhost" turned into your computer
+    # (deploy/sandbox/in-container.sh).
+    env_file: ${LOCAL_TEST_ENV_FILE:-.env}
+    environment:
+      NODE_ENV: development
+      HOST: 0.0.0.0
+      PORT: '3000'
+      PGSSLMODE: disable
+      # Links in emails open the console running on Vite.
+      PUBLIC_WEB_BASE_URL: http://localhost:5173
+      # The code runner, set up by setup.sh when the container starts.
+      CODE_SANDBOX: bwrap
+      CODE_SANDBOX_USER: hireai-sandbox
+      CODE_SANDBOX_NODE: /opt/hireai-sandbox/node/node
+    ports: ['127.0.0.1:3000:3000']
+    # Reaches your database on your computer, wherever it runs.
+    extra_hosts: ['host.docker.internal:host-gateway']
+    command:
+      - bash
+      - -c
+      - bash deploy/sandbox/setup.sh --app-user node && exec runuser -u node -- bash deploy/sandbox/in-container.sh node dist/src/main.js
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fsS http://127.0.0.1:3000/api/v1/health/live']
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 90s

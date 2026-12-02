@@ -44,6 +44,24 @@ exports[`HTTP route and access contract preserves every registered HTTP method, 
   },
   {
     "method": "GET",
+    "path": "/api/v1/applications/:id/coding",
+    "public": false,
+    "roles": [
+      "HR_ADMIN",
+      "RECRUITER",
+    ],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/applications/:id/coding/resend",
+    "public": false,
+    "roles": [
+      "HR_ADMIN",
+      "RECRUITER",
+    ],
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/applications/:id/details",
     "public": false,
     "roles": [
@@ -61,6 +79,15 @@ exports[`HTTP route and access contract preserves every registered HTTP method, 
       "HIRING_MANAGER",
       "HR_ADMIN",
       "INTERVIEWER",
+      "RECRUITER",
+    ],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/applications/:id/rounds/:round/continue",
+    "public": false,
+    "roles": [
+      "HR_ADMIN",
       "RECRUITER",
     ],
   },
@@ -341,6 +368,15 @@ exports[`HTTP route and access contract preserves every registered HTTP method, 
   },
   {
     "method": "GET",
+    "path": "/api/v1/coding-sessions/:id/recording",
+    "public": false,
+    "roles": [
+      "HR_ADMIN",
+      "RECRUITER",
+    ],
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/employees",
     "public": false,
     "roles": [
@@ -600,6 +636,43 @@ exports[`HTTP route and access contract preserves every registered HTTP method, 
     ],
   },
   {
+    "method": "GET",
+    "path": "/api/v1/jobs/:id/coding-problem",
+    "public": false,
+    "roles": [
+      "HIRING_MANAGER",
+      "HR_ADMIN",
+      "RECRUITER",
+    ],
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/jobs/:id/coding-problem",
+    "public": false,
+    "roles": [
+      "HR_ADMIN",
+      "RECRUITER",
+    ],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/jobs/:id/coding-problem/approve",
+    "public": false,
+    "roles": [
+      "HR_ADMIN",
+      "RECRUITER",
+    ],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/jobs/:id/coding-problem/draft",
+    "public": false,
+    "roles": [
+      "HR_ADMIN",
+      "RECRUITER",
+    ],
+  },
+  {
     "method": "PUT",
     "path": "/api/v1/jobs/:id/interview-setup",
     "public": false,
@@ -839,6 +912,30 @@ exports[`HTTP route and access contract preserves every registered HTTP method, 
   },
   {
     "method": "GET",
+    "path": "/api/v1/organization/ai-settings/coding-sandbox",
+    "public": false,
+    "roles": [
+      "HR_ADMIN",
+    ],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/organization/ai-settings/coding-sandbox/check",
+    "public": false,
+    "roles": [
+      "HR_ADMIN",
+    ],
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/organization/ai-settings/rounds",
+    "public": false,
+    "roles": [
+      "HR_ADMIN",
+    ],
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/organization/integrations",
     "public": false,
     "roles": [
@@ -949,6 +1046,48 @@ exports[`HTTP route and access contract preserves every registered HTTP method, 
     "roles": [
       "HR_ADMIN",
     ],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/public/:tenantSlug/coding/event",
+    "public": true,
+    "roles": [],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/public/:tenantSlug/coding/open",
+    "public": true,
+    "roles": [],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/public/:tenantSlug/coding/recording/:seq",
+    "public": true,
+    "roles": [],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/public/:tenantSlug/coding/run",
+    "public": true,
+    "roles": [],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/public/:tenantSlug/coding/save",
+    "public": true,
+    "roles": [],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/public/:tenantSlug/coding/start",
+    "public": true,
+    "roles": [],
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/public/:tenantSlug/coding/submit",
+    "public": true,
+    "roles": [],
   },
   {
     "method": "POST",

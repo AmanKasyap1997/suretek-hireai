@@ -1,4 +1,5 @@
 import { readConfig } from '../../../platform/config';
+import { CODING_INVITE_DAYS } from '../../../shared/coding-problem';
 import { DbClient } from '../../../platform/database/db.service';
 import {
   aiConnectionKey,
@@ -8,6 +9,10 @@ import {
   callingVoice,
   enabledAiConnections,
 } from '../../organization-integrations/organization-ai';
+import {
+  RoundNumber,
+  roundNames,
+} from '../../organization-integrations/interview-rounds';
 import { CallingPolicy, callPolicyFromEnv } from './calling.policy';
 import { VoiceOption } from './call-conversation';
 import { CallingHours, CallQuestion, CallSetup } from './call-script';
@@ -193,6 +198,8 @@ export async function phoneCallSetup(
     questions: CallQuestion[];
     /** SCHEDULING: the call that books the interview. */
     purpose?: string;
+    /** The interview round, when the call is one. */
+    round?: number | null;
     /** The interview times offered on this attempt (a booking call). */
     slots?: { id: string; label: string }[] | null;
   },
@@ -217,6 +224,12 @@ export async function phoneCallSetup(
   // A booking call without its times or the job's setup can't go ahead.
   if (request.purpose === 'SCHEDULING' && (!setup || !request.slots?.length))
     return null;
+  // The coding-round call needs the round to still be on.
+  const coding =
+    request.purpose === 'CODING_INTRO'
+      ? (await aiSettings(db, tenantId)).interviewRounds?.coding
+      : undefined;
+  if (request.purpose === 'CODING_INTRO' && !coding?.enabled) return null;
   return {
     organization: row.organization,
     assistantName: row.assistant_name,
@@ -247,6 +260,23 @@ export async function phoneCallSetup(
     transcription: consent.transcription,
     maxSeconds: readConfig().CALL_MAX_SECONDS,
     test: false,
+    ...(request.round
+      ? {
+          round: {
+            number: request.round,
+            name: roundNames[request.round as RoundNumber] ?? 'Round',
+          },
+        }
+      : {}),
+    ...(coding
+      ? {
+          coding: {
+            minutes: coding.minutes,
+            recordingDays: readConfig().CODING_RECORDING_DAYS,
+            inviteDays: CODING_INVITE_DAYS,
+          },
+        }
+      : {}),
     callingHours: await callingHours(db),
   };
 }

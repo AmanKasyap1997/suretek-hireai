@@ -17,6 +17,7 @@ import {
   assessmentFailureMessages,
 } from './call-assessment.service';
 import type { CallAssessment } from './call-assessment';
+import { HiringAutomationService } from './hiring-automation.service';
 
 export type AttemptStatus =
   | 'DIALING'
@@ -116,6 +117,7 @@ interface AttemptRow {
   request_status: CallRequestStatus;
   attempts: number;
   max_attempts: number;
+  purpose: string;
 }
 
 @Injectable()
@@ -127,6 +129,7 @@ export class CallRecordsService {
     private readonly storage: CallRecordingStorage,
     private readonly clock: CallingClock,
     private readonly assessor: CallAssessmentService,
+    private readonly automation: HiringAutomationService,
   ) {}
 
   /**
@@ -159,16 +162,25 @@ export class CallRecordsService {
       }
       let kept = false;
       let assess = false;
+      let intro: { requestId: string; outcome: string } | undefined;
       try {
         const settled = await this.db.transaction((tx) =>
           this.settle(tx, tenantId, attemptId, end, stored),
         );
         kept = settled.kept;
         assess = settled.assess;
+        intro = settled.intro;
       } finally {
         if (stored && !kept) await this.removeRecording(stored);
       }
       if (assess) this.assessor.queue(tenantId, attemptId);
+      // The call that told a candidate about the coding test is over: send the test.
+      if (intro)
+        void this.automation.codingIntroEnded(
+          tenantId,
+          intro.requestId,
+          intro.outcome,
+        );
     });
   }
 
@@ -191,10 +203,14 @@ export class CallRecordsService {
     attemptId: string,
     end: AttemptEnd,
     stored: { key: string; version: string | null; bytes: number } | null,
-  ): Promise<{ kept: boolean; assess: boolean }> {
+  ): Promise<{
+    kept: boolean;
+    assess: boolean;
+    intro?: { requestId: string; outcome: string };
+  }> {
     const attempt = await tx.one<AttemptRow>(
       `SELECT ca.id,ca.call_request_id,ca.number,ca.status,ca.recording,ca.transcription,
-         cr.status AS request_status,cr.attempts,cr.max_attempts
+         cr.status AS request_status,cr.attempts,cr.max_attempts,cr.purpose
        FROM call_attempts ca JOIN call_requests cr ON cr.tenant_id=ca.tenant_id AND cr.id=ca.call_request_id
        WHERE ca.tenant_id=$1 AND ca.id=$2 FOR UPDATE OF ca,cr`,
       [tenantId, attemptId],
@@ -292,12 +308,15 @@ export class CallRecordsService {
       (asked ||
         attempt.attempts - Math.min(callBacks, MAX_CALL_BACKS) <
           attempt.max_attempts);
+    let intro: { requestId: string; outcome: string } | undefined;
     if (done) {
       await tx.query(
         `UPDATE call_requests SET status='COMPLETED',outcome=$3,failure=NULL,completed_at=now(),updated_at=now()
          WHERE tenant_id=$1 AND id=$2`,
         [tenantId, attempt.call_request_id, end.outcome],
       );
+      if (attempt.purpose === 'CODING_INTRO' && end.outcome)
+        intro = { requestId: attempt.call_request_id, outcome: end.outcome };
       await audit(
         tx,
         evidence,
@@ -360,7 +379,7 @@ export class CallRecordsService {
         },
       );
     }
-    return { kept: keepRecording, assess };
+    return { kept: keepRecording, assess, ...(intro ? { intro } : {}) };
   }
 
   /** Runs a call's assessment again (e.g. after the AI provider failed). */
@@ -410,11 +429,12 @@ export class CallRecordsService {
       completed_at: Date | null;
       requested_by_name: string | null;
       purpose: 'SCREENING' | 'SCHEDULING';
+      round: number | null;
       automatic: boolean;
     }>(
       `SELECT cr.id,cr.status,cr.outcome,cr.failure,cr.language,cr.recording,cr.transcription,cr.questions,
          cr.attempts,cr.max_attempts,cr.next_attempt_at,cr.created_at,cr.completed_at,u.full_name AS requested_by_name,
-         cr.purpose,cr.requested_by IS NULL AS automatic
+         cr.purpose,cr.round,cr.requested_by IS NULL AS automatic
        FROM call_requests cr LEFT JOIN users u ON u.tenant_id=cr.tenant_id AND u.id=cr.requested_by
        WHERE cr.tenant_id=$1 AND cr.application_id=$2 ORDER BY cr.created_at DESC,cr.id DESC LIMIT 10`,
       [actor.tenantId, applicationId],
@@ -494,6 +514,8 @@ export class CallRecordsService {
       requested_by_name: request.requested_by_name,
       /** SCHEDULING: the call that books the interview. */
       purpose: request.purpose,
+      /** The interview round (1 HR, 2 technical), or null. */
+      round: request.round,
       /** Placed by HireAI itself (an automatic step), not a person. */
       automatic: request.automatic,
       attempt_history: attempts
