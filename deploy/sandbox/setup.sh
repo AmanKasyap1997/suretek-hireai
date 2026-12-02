@@ -3,7 +3,7 @@
 # bubblewrap, an unprivileged user the candidates' code runs as, a root-owned
 # copy of Node.js for it, and the one sudo rule HireAI needs.
 #
-#   sudo ./deploy/sandbox/setup.sh --app-user webadmin [--node /path/to/node] [--fix-apparmor]
+#   sudo bash ./deploy/sandbox/setup.sh --app-user webadmin [--node /path/to/node] [--fix-apparmor]
 #
 # Safe to run again. It changes nothing in HireAI's .env: it prints the lines to add.
 # See deploy/sandbox/README.md.
@@ -46,7 +46,7 @@ while (($#)); do
 done
 
 [[ $(uname -s) == Linux ]] || die 'The code runner needs Linux.'
-[[ $EUID -eq 0 ]] || die 'Run this as root: sudo ./deploy/sandbox/setup.sh --app-user USER'
+[[ $EUID -eq 0 ]] || die 'Run this as root: sudo bash ./deploy/sandbox/setup.sh --app-user USER'
 [[ -n $app_user && $app_user != root ]] || die 'Say which user runs HireAI: --app-user webadmin'
 id "$app_user" > /dev/null 2>&1 || die "There is no user named $app_user."
 [[ $app_user != "$SANDBOX_USER" ]] || die 'The sandbox user must differ from the user that runs HireAI.'

@@ -16,7 +16,7 @@ HireAI never runs a candidate's code unless the code runner passes its own safet
 
 ```sh
 cd /srv/hireai
-sudo ./deploy/sandbox/setup.sh --app-user webadmin
+sudo bash ./deploy/sandbox/setup.sh --app-user webadmin
 ```
 
 Use the user that runs HireAI (`whoami` when you deploy). What it does, each step safe to repeat:

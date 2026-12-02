@@ -79,7 +79,7 @@ Run everything as the user that owns `/srv/hireai`, except the `sudo` lines.
 Round 3 of the interview rounds is a timed coding test that **runs candidates' code on this server**. It stays off until you set up the code runner and understand what that means:
 
 ```sh
-sudo ./deploy/sandbox/setup.sh --app-user "$USER"
+sudo bash ./deploy/sandbox/setup.sh --app-user "$USER"
 ```
 
 then add the three `CODE_SANDBOX*` lines it prints to `.env` and `pm2 restart hireai-api --update-env`. Read [../sandbox/README.md](../sandbox/README.md) first: it explains the protections, what they do not cover (the code shares this machine's kernel), and the disk space screen recordings need (about 135 MB per test-hour, kept 15 days). The scan timer from the previous step also finishes tests that ran out of time and deletes old recordings.
